@@ -34,14 +34,14 @@
 # Compatibility level: postfix warns until it is pinned. Map the installed
 # version to the nearest level it knows.
 - name: Detect Postfix version
-  ansible.builtin.command: postconf mail_version
+  ansible.builtin.command: postconf -h mail_version
   register: postfix_mail_version
   changed_when: false
 
 - name: Compute compatibility level
   ansible.builtin.set_fact:
     postfix_compatibility_level: >-
-      {% set v = (postfix_mail_version.stdout | regex_search('mail_version = ([0-9.]+)', '\1') | first).split('.') | map('int') | list -%}
+      {% set v = postfix_mail_version.stdout.split('.') | map('int') | list -%}
       {{ '3.10' if v[0] > 3 or (v[0] == 3 and v[1] >= 10)
          else ('3.6' if v[0] == 3 and v[1] >= 6
          else ('3.1' if v[0] == 3 and v[1] >= 1

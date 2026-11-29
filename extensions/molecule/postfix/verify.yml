@@ -72,7 +72,7 @@
     - name: Attempt unauthenticated relay through a non-trusted address
       ansible.builtin.command: >-
         swaks --server {{ ansible_facts.default_ipv4.address }}:25
-        --from sender@example.test --to recipient@example.org
+        --helo mx.example.test --from sender@example.test --to recipient@example.org
         --timeout 10
       register: postfix_relay_attempt
       changed_when: false
@@ -89,7 +89,7 @@
     - name: Send test mail to the bounce mailbox
       ansible.builtin.command: >-
         swaks --server 127.0.0.1:25
-        --from news@example.test --to bounces@example.test
+        --helo mx.example.test --from news@example.test --to bounces@example.test
         --header "Subject: molecule-dkim-test" --body "molecule test body"
       changed_when: true
 
@@ -179,7 +179,7 @@
     - name: Probe STARTTLS negotiation on submission
       ansible.builtin.shell: |
         set -o pipefail
-        echo QUIT | openssl s_client -connect 127.0.0.1:587 -starttls smtp 2>&1 | grep -oE 'TLSv1\.[0-9]' | grep -oE '1\.[0-9]' | head -1
+        echo QUIT | openssl s_client -connect 127.0.0.1:587 -starttls smtp 2>&1 | grep -oE 'TLSv1\.[0-9]' | grep -oE '1\.[0-9]' | head -1 || true
       args:
         executable: /bin/bash
       register: postfix_starttls_probe
