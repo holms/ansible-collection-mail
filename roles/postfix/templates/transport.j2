@@ -1,0 +1,6 @@
+# Managed by Ansible (holms.mail.postfix). postmap after editing.
+{% for lane_name, lane in postfix_effective_lanes.items() %}
+{% for domain in lane.domains %}
+{{ domain }} {{ lane_name }}:
+{% endfor %}
+{% endfor %}

@@ -1,0 +1,25 @@
+---
+- name: Validate role input
+  ansible.builtin.include_tasks: validate.yml
+
+- name: Install packages
+  ansible.builtin.include_tasks: install.yml
+
+- name: Configure TLS certificates
+  ansible.builtin.include_tasks: tls.yml
+
+- name: Configure DKIM signing
+  ansible.builtin.include_tasks: dkim.yml
+  when: postfix_dkim_signer != 'none'
+
+- name: Configure Postfix
+  ansible.builtin.include_tasks: configure.yml
+
+- name: Start services
+  ansible.builtin.include_tasks: service.yml
+
+- name: Apply pending configuration reloads
+  ansible.builtin.meta: flush_handlers
+
+- name: DNS report and verification
+  ansible.builtin.include_tasks: dns.yml

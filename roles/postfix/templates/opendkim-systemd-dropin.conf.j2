@@ -1,0 +1,7 @@
+# Managed by Ansible (holms.mail.postfix).
+# opendkim 2.11 ships Type=forking units that race the pid file on modern
+# systemd; running in the foreground is the upstream-recommended mode.
+[Service]
+Type=simple
+ExecStart=
+ExecStart=/usr/sbin/opendkim -f -x /etc/opendkim.conf

@@ -1,0 +1,133 @@
+---
+- name: Validate hostname is fully qualified
+  ansible.builtin.assert:
+    that:
+      - postfix_hostname is match('^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$')
+      - postfix_hostname.split('.') | length >= 3
+    fail_msg: >-
+      postfix_hostname must be a fully qualified domain name with at least
+      three labels (e.g. mx.example.com); got '{{ postfix_hostname }}'. The
+      PTR record of the sending IP must resolve to this name.
+    quiet: true
+
+- name: Validate TLS mode
+  ansible.builtin.assert:
+    that:
+      - postfix_tls_cert in ['selfsigned', 'provided', 'letsencrypt']
+    fail_msg: "postfix_tls_cert must be selfsigned, provided or letsencrypt; got '{{ postfix_tls_cert }}'"
+    quiet: true
+
+- name: Validate provided certificate paths
+  ansible.builtin.assert:
+    that:
+      - postfix_tls_cert_file | length > 0
+      - postfix_tls_key_file | length > 0
+    fail_msg: >-
+      postfix_tls_cert is 'provided' but postfix_tls_cert_file or
+      postfix_tls_key_file is empty.
+    quiet: true
+  when: postfix_tls_cert == 'provided'
+
+- name: Validate Let's Encrypt contact address
+  ansible.builtin.assert:
+    that:
+      - postfix_letsencrypt_email | length > 0
+    fail_msg: >-
+      postfix_letsencrypt_email is required when postfix_tls_cert is
+      'letsencrypt'.
+    quiet: true
+  when: postfix_tls_cert == 'letsencrypt'
+
+- name: Validate DKIM signer
+  ansible.builtin.assert:
+    that:
+      - postfix_dkim_signer in ['opendkim', 'none']
+    fail_msg: "postfix_dkim_signer must be opendkim or none; got '{{ postfix_dkim_signer }}'"
+    quiet: true
+
+- name: Validate provider lanes shape
+  ansible.builtin.assert:
+    that:
+      - lane.value.domains is defined
+      - lane.value.concurrency is defined
+      - lane.value.rate_delay is defined
+      - lane.value.recipient_limit is defined
+    fail_msg: >-
+      Every postfix_provider_lanes entry needs domains, concurrency,
+      rate_delay and recipient_limit; lane '{{ lane.key }}' is incomplete.
+    quiet: true
+  loop: "{{ postfix_provider_lanes | dict2items }}"
+  loop_control:
+    loop_var: lane
+  when: postfix_provider_throttling | bool
+
+# Provider lanes choose the transport by recipient domain, IP-bound
+# transports choose it by sender — trivial-rewrite can apply only one of
+# them, so both at once is meaningless.
+- name: Validate lanes and sender transports are mutually exclusive
+  ansible.builtin.assert:
+    that:
+      - postfix_sender_transports | length == 0
+    fail_msg: >-
+      postfix_provider_throttling and postfix_sender_transports are mutually
+      exclusive: provider lanes pick the transport by recipient domain,
+      sender transports by sender, and Postfix can apply only one. Disable
+      postfix_provider_throttling to use multiple sending IPs; IP-bound
+      transports keep conservative per-destination limits instead.
+    quiet: true
+  when: postfix_provider_throttling | bool
+
+- name: Validate sender transports reference defined IPs
+  ansible.builtin.assert:
+    that:
+      - item.value in (postfix_sending_ips | map(attribute='name') | list)
+    fail_msg: >-
+      postfix_sender_transports maps '{{ item.key }}' to sending IP
+      '{{ item.value }}', which is not defined in postfix_sending_ips.
+    quiet: true
+  loop: "{{ postfix_sender_transports | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Validate sending IPs exist on this host
+  ansible.builtin.assert:
+    that:
+      - item.address in (ansible_facts.all_ipv4_addresses | default([])) or
+        item.address in (ansible_facts.all_ipv6_addresses | default([]))
+    fail_msg: >-
+      Sending IP '{{ item.name }}' binds to {{ item.address }}, which is not
+      an address of any local interface: {{ ansible_facts.all_ipv4_addresses | default([]) }}.
+      Postfix would fail every delivery through it.
+    quiet: true
+  loop: "{{ postfix_sending_ips }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Validate sending IP entries are complete
+  ansible.builtin.assert:
+    that:
+      - item.name is defined
+      - item.name is match('^[a-zA-Z0-9_]+$')
+      - item.address is defined
+      - item.helo is defined
+    fail_msg: >-
+      Every postfix_sending_ips entry needs name (letters, digits,
+      underscore), address and helo; got {{ item }}.
+    quiet: true
+  loop: "{{ postfix_sending_ips }}"
+  loop_control:
+    label: "{{ item.name | default(omit) }}"
+
+- name: Validate DKIM domain entries
+  ansible.builtin.assert:
+    that:
+      - item.domain is defined
+      - item.selector is defined
+      - item.selector is match('^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?$')
+    fail_msg: >-
+      Every postfix_dkim_domains entry needs domain and selector; got {{ item }}.
+    quiet: true
+  loop: "{{ postfix_dkim_domains }}"
+  loop_control:
+    label: "{{ item.domain | default(omit) }}"
+  when: postfix_dkim_domains | length > 0

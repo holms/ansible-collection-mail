@@ -1,0 +1,5 @@
+# containers.podman is only used by the Molecule test harness, not the
+# collection itself. Mock it so ansible-lint (including the Galaxy importer's
+# lint pass, which does not install test collections) can parse those files.
+mock_modules:
+  - containers.podman.podman_container

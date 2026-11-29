@@ -1,0 +1,6 @@
+# Managed by Ansible (holms.mail.postfix).
+# Applied only on the submission/smtps cleanup service: strips headers that
+# leak internal infrastructure. Inbound port-25 mail is unaffected.
+/^Received:/ IGNORE
+/^X-Originating-IP:/ IGNORE
+/^X-Mailer:/ IGNORE

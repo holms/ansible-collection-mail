@@ -1,0 +1,14 @@
+# Managed by Ansible (holms.mail.postfix). Manual changes will be overwritten.
+Syslog yes
+PidFile /run/opendkim/opendkim.pid
+UserID opendkim
+UMask 007
+Canonicalization relaxed/simple
+Mode sv
+SubDomains no
+OversignHeaders From
+Socket inet:8891@127.0.0.1
+KeyTable refile:/etc/opendkim/KeyTable
+SigningTable refile:/etc/opendkim/SigningTable
+ExternalIgnoreList refile:/etc/opendkim/TrustedHosts
+InternalHosts refile:/etc/opendkim/TrustedHosts

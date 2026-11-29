@@ -1,0 +1,4 @@
+.ansible/
+extensions/molecule/postfix/.collections/
+*.tar.gz
+__pycache__/

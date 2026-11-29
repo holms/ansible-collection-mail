@@ -1,0 +1,158 @@
+---
+# Identity -----------------------------------------------------------------
+# Fully qualified hostname of this server. Must match the reverse DNS (PTR)
+# record of the sending IP for good deliverability — the DNS check verifies
+# this when postfix_verify_dns is enabled.
+postfix_hostname: "{{ ansible_facts.fqdn }}"
+# Domain used for myorigin and the default DKIM signing domain.
+postfix_domain: >-
+  {{ postfix_hostname.split('.')[1:] | join('.') if postfix_hostname.split('.') | length > 2
+     else postfix_hostname }}
+# Public IPv4 of the server as the world sees it. Defaults to the primary
+# interface address; set explicitly on NAT-ed cloud VMs.
+postfix_public_ip: "{{ ansible_facts.default_ipv4.address | default('') }}"
+
+# Networks allowed to relay without authentication. Loopback only by
+# default — same-host applications hand mail in locally.
+postfix_mynetworks:
+  - 127.0.0.0/8
+  - "[::1]/128"
+postfix_inet_protocols: ipv4
+
+# Listeners ------------------------------------------------------------------
+# Port 25 inbound (MX). Needed to receive bounces; disable only when bounces
+# are handled elsewhere.
+postfix_inbound_mx: true
+# Submission 587/STARTTLS and smtps 465/TLS for authenticated users.
+postfix_submission: true
+postfix_smtps: true
+
+# TLS ----------------------------------------------------------------------
+# selfsigned | provided | letsencrypt
+postfix_tls_cert: selfsigned
+# For postfix_tls_cert: provided — paths on the remote host.
+postfix_tls_cert_file: ""
+postfix_tls_key_file: ""
+# Let's Encrypt.
+postfix_letsencrypt_email: ""
+# auto: webroot when nginx is installed (the holms.balancer layout), else
+# standalone. standalone needs port 80 free at issuance/renewal time.
+postfix_letsencrypt_method: auto
+postfix_letsencrypt_staging: false
+postfix_acme_webroot: /var/lib/acme
+# certbot executable used for issuance. Override only in tests.
+postfix_certbot_command: certbot
+
+# SASL -----------------------------------------------------------------------
+# Dovecot SASL for submission authentication. Harmless when Dovecot is
+# absent: authentication simply fails closed.
+postfix_sasl_enable: true
+
+# DKIM -----------------------------------------------------------------------
+# opendkim | none (rspamd takes over when the rspamd role is used).
+postfix_dkim_signer: opendkim
+# Domains to sign for. The first entry defaults to postfix_domain.
+postfix_dkim_domains: []
+# Selector for the default domain. Change it to rotate keys, then publish
+# the new DNS record before removing the old one.
+postfix_dkim_selector: mail
+postfix_dkim_key_bits: 2048
+
+# DNS ------------------------------------------------------------------------
+# Print the DNS records to publish at the end of the run and fetch them to
+# the controller.
+postfix_dns_report: true
+postfix_dns_dir: "{{ playbook_dir }}/mail-dns"
+# Pre-flight checks: PTR forward-confirmed, hostname resolves, SPF covers
+# the public IP, DKIM record published, DMARC exists. Warnings only unless
+# postfix_verify_dns_strict.
+postfix_verify_dns: true
+postfix_verify_dns_strict: false
+# SPF mechanisms: the public IP and every sending IP. Terminating
+# qualifier: ~all (softfail, recommended while warming up) or -all.
+postfix_spf_qualifier: "~all"
+# Extra SPF mechanisms, e.g. "include:_spf.google.com".
+postfix_spf_extra: ""
+postfix_dmarc_rua: "postmaster@{{ postfix_domain }}"
+# Start with p=none and tighten to quarantine/reject once reports look good.
+postfix_dmarc_policy: none
+
+# Bulk sending ---------------------------------------------------------------
+# Per-provider throttling lanes. Mutually exclusive with
+# postfix_sender_transports — see README.
+postfix_provider_throttling: true
+postfix_provider_lanes:
+  gmail:
+    domains:
+      - gmail.com
+      - googlemail.com
+    concurrency: 5
+    rate_delay: 1s
+    recipient_limit: 50
+  outlook:
+    domains:
+      - outlook.com
+      - hotmail.com
+      - live.com
+      - msn.com
+    concurrency: 5
+    rate_delay: 1s
+    recipient_limit: 50
+  yahoo:
+    domains:
+      - yahoo.com
+      - ymail.com
+      - aol.com
+      - verizon.net
+    concurrency: 5
+    rate_delay: 1s
+    recipient_limit: 50
+  icloud:
+    domains:
+      - icloud.com
+      - me.com
+      - mac.com
+    concurrency: 5
+    rate_delay: 1s
+    recipient_limit: 50
+
+# Multiple sending IPs, e.g.
+#   postfix_sending_ips:
+#     - { name: ip1, address: 192.0.2.10, helo: mx1.example.com }
+#   postfix_sender_transports:
+#     news.example.com: ip1
+# Address must exist on a local interface. Mutually exclusive with
+# postfix_provider_throttling — see README.
+postfix_sending_ips: []
+postfix_sender_transports: {}
+# Per-destination concurrency for IP-bound transports. Conservative because
+# the lane-specific tuning does not apply there.
+postfix_ip_transport_concurrency: 10
+
+# Queue tuning ----------------------------------------------------------------
+postfix_maximal_queue_lifetime: 5d
+postfix_bounce_queue_lifetime: 1d
+
+# Header privacy ---------------------------------------------------------------
+# Strip client-supplied Received headers and X-Originating-IP from mail
+# submitted on 587/465, hiding internal infrastructure.
+postfix_strip_headers: true
+
+# Bounces / virtual ----------------------------------------------------------
+# Domain receiving bounces, e.g. the sending domain itself. When set,
+# bounces@<domain> is delivered to a Maildir under /var/vmail that the
+# dovecot and listmonk roles later share.
+postfix_bounce_domain: ""
+# Extra virtual aliases, e.g. {postmaster@example.com: ops@elsewhere.com}
+postfix_virtual_aliases: {}
+
+# Local delivery ---------------------------------------------------------------
+# No system-user mailboxes on a relay host.
+postfix_local_delivery: false
+
+# Firewall ---------------------------------------------------------------------
+postfix_manage_firewall: true
+
+# Escape hatches -----------------------------------------------------------------
+postfix_maincf_extra: {}
+postfix_mastercf_extra_services: []

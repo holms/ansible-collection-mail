@@ -1,0 +1,28 @@
+namespace: holms
+name: mail
+version: 1.0.0
+readme: README.md
+authors:
+  - Roman Gorodeckij <holms@holms.lt>
+description: Complete mail platform — Postfix bulk MTA, Dovecot, Rspamd, Roundcube and listmonk roles
+license:
+  - MIT
+license_file: LICENSE
+tags:
+  - infrastructure
+  - linux
+  - mail
+  - postfix
+  - smtp
+  - dovecot
+  - rspamd
+  - newsletter
+  - email
+repository: https://github.com/holms/ansible-collection-mail
+documentation: https://github.com/holms/ansible-collection-mail
+homepage: https://github.com/holms/ansible-collection-mail
+issues: https://github.com/holms/ansible-collection-mail/issues
+dependencies:
+  ansible.posix: ">=1.5.0"
+build_ignore:
+  - '*.tar.gz'

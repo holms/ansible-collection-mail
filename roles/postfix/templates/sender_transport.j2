@@ -1,0 +1,4 @@
+# Managed by Ansible (holms.mail.postfix). postmap after editing.
+{% for sender, ip_name in postfix_sender_transports.items() %}
+{{ sender }} smtp_{{ ip_name }}:
+{% endfor %}

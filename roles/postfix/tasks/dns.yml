@@ -1,0 +1,165 @@
+---
+# Render ready-to-paste DNS records and optionally verify what is actually
+# published. The DKIM public key is derived from the private key rather than
+# parsing opendkim-genkey's .txt file, so the report is deterministic.
+- name: Extract DKIM public keys
+  ansible.builtin.shell: |
+    set -o pipefail
+    openssl rsa -in "/etc/opendkim/keys/{{ item.domain }}/{{ item.selector }}.private" -pubout -outform der 2>/dev/null | openssl base64 -A
+  args:
+    executable: /bin/bash
+  register: postfix_dkim_pubkeys
+  changed_when: false
+  loop: "{{ postfix_effective_dkim_domains }}"
+  loop_control:
+    label: "{{ item.domain }}"
+  when: postfix_dkim_signer != 'none'
+
+- name: Build DKIM DNS records fact
+  ansible.builtin.set_fact:
+    postfix_dkim_dns: >-
+      {{ postfix_dkim_dns | default({}) | combine({
+           item.item.domain: {
+             'selector': item.item.selector,
+             'record': item.item.selector + '._domainkey.' + item.item.domain,
+             'value': 'v=DKIM1; k=rsa; p=' + item.stdout
+           } }) }}
+  loop: "{{ postfix_dkim_pubkeys.results }}"
+  loop_control:
+    label: "{{ item.item.domain }}"
+  when: postfix_dkim_signer != 'none'
+
+- name: Compute SPF record
+  ansible.builtin.set_fact:
+    postfix_spf_record: >-
+      v=spf1
+      {% if postfix_public_ip | length > 0 %} ip4:{{ postfix_public_ip }}{% endif %}
+      {% for ip in postfix_sending_ips %} ip4:{{ ip.address }}{% endfor %}
+      {% if postfix_spf_extra | length > 0 %} {{ postfix_spf_extra }}{% endif %}
+      {{ postfix_spf_qualifier }}
+
+- name: Render DNS report
+  ansible.builtin.template:
+    src: dns-report.txt.j2
+    dest: /etc/postfix/dns-records.txt
+    owner: root
+    group: root
+    mode: "0644"
+  when: postfix_dns_report | bool
+
+- name: Fetch DNS report to controller
+  ansible.builtin.fetch:
+    src: /etc/postfix/dns-records.txt
+    dest: "{{ postfix_dns_dir }}/{{ inventory_hostname }}.txt"
+    flat: true
+  when: postfix_dns_report | bool
+
+- name: Read DNS report for display
+  ansible.builtin.slurp:
+    src: /etc/postfix/dns-records.txt
+  register: postfix_dns_report_content
+  when: postfix_dns_report | bool
+
+- name: Show DNS report
+  ansible.builtin.debug:
+    msg: "{{ postfix_dns_report_content.content | b64decode | split('\n') }}"
+  when: postfix_dns_report | bool
+
+# --- verification ----------------------------------------------------------
+- name: Check PTR record of the public IP
+  ansible.builtin.command: dig +short -x {{ postfix_public_ip }}
+  register: postfix_dns_ptr
+  changed_when: false
+  failed_when: false
+  when:
+    - postfix_verify_dns | bool
+    - postfix_public_ip | length > 0
+
+- name: Check hostname A record
+  ansible.builtin.command: dig +short A {{ postfix_hostname }}
+  register: postfix_dns_a
+  changed_when: false
+  failed_when: false
+  when: postfix_verify_dns | bool
+
+- name: Check SPF record
+  ansible.builtin.command: dig +short TXT {{ postfix_domain }}
+  register: postfix_dns_spf
+  changed_when: false
+  failed_when: false
+  when: postfix_verify_dns | bool
+
+- name: Check DKIM records
+  ansible.builtin.command: dig +short TXT {{ item.selector }}._domainkey.{{ item.domain }}
+  register: postfix_dns_dkim
+  changed_when: false
+  failed_when: false
+  loop: "{{ postfix_effective_dkim_domains }}"
+  loop_control:
+    label: "{{ item.selector }}._domainkey.{{ item.domain }}"
+  when:
+    - postfix_verify_dns | bool
+    - postfix_dkim_signer != 'none'
+
+- name: Check DMARC record
+  ansible.builtin.command: dig +short TXT _dmarc.{{ postfix_domain }}
+  register: postfix_dns_dmarc
+  changed_when: false
+  failed_when: false
+  when: postfix_verify_dns | bool
+
+- name: Build DNS warnings
+  ansible.builtin.set_fact:
+    postfix_dns_warnings: >-
+      {% set w = [] -%}
+      {% if postfix_public_ip | length > 0 -%}
+      {%   set ptr = (postfix_dns_ptr.stdout | default('')).rstrip('.') -%}
+      {%   if postfix_hostname not in ptr -%}
+      {%     set _ = w.append('PTR of ' ~ postfix_public_ip ~ ' is "' ~ (postfix_dns_ptr.stdout | default('') |
+      trim) ~ '" but must be ' ~ postfix_hostname ~ ' (forward-confirmed reverse DNS is required by Gmail/Yahoo)') -%}
+      {%   endif -%}
+      {% endif -%}
+      {% if postfix_public_ip | length > 0 and postfix_public_ip not in (postfix_dns_a.stdout | default('')) -%}
+      {%   set _ = w.append(postfix_hostname ~ ' does not resolve to ' ~ postfix_public_ip) -%}
+      {% endif -%}
+      {% if 'v=spf1' not in (postfix_dns_spf.stdout | default('')) -%}
+      {%   set _ = w.append('no SPF record published for ' ~ postfix_domain) -%}
+      {% elif postfix_public_ip | length > 0 and ('ip4:' ~ postfix_public_ip) not in
+      (postfix_dns_spf.stdout | default('')) and ' mx' not in ' ' ~ (postfix_dns_spf.stdout | default('')) -%}
+      {%   set _ = w.append('SPF record for ' ~ postfix_domain ~ ' does not cover ' ~ postfix_public_ip) -%}
+      {% endif -%}
+      {% if postfix_dkim_signer != 'none' -%}
+      {%   for r in postfix_dns_dkim.results | default([]) -%}
+      {%     if 'v=DKIM1' not in (r.stdout | default('')) -%}
+      {%       set _ = w.append('DKIM record not published: ' ~ r.item.selector ~ '._domainkey.' ~ r.item.domain) -%}
+      {%     endif -%}
+      {%   endfor -%}
+      {% endif -%}
+      {% if 'v=DMARC1' not in (postfix_dns_dmarc.stdout | default('')) -%}
+      {%   set _ = w.append('no DMARC record published for _dmarc.' ~ postfix_domain) -%}
+      {% endif -%}
+      {{ w }}
+
+- name: Report DNS warnings
+  ansible.builtin.debug:
+    msg: |-
+      DNS pre-flight warnings — publish or fix these before sending at scale:
+      {% for warning in postfix_dns_warnings %}
+        - {{ warning }}
+      {% endfor %}
+      Full record values: /etc/postfix/dns-records.txt on the server,
+      {{ postfix_dns_dir }}/{{ inventory_hostname }}.txt on the controller.
+  when:
+    - postfix_verify_dns | bool
+    - postfix_dns_warnings | length > 0
+
+- name: Fail on DNS warnings when strict
+  ansible.builtin.fail:
+    msg: >-
+      DNS pre-flight failed: {{ postfix_dns_warnings | join('; ') }}.
+      Publish the records from /etc/postfix/dns-records.txt or set
+      postfix_verify_dns_strict to false.
+  when:
+    - postfix_verify_dns | bool
+    - postfix_verify_dns_strict | bool
+    - postfix_dns_warnings | length > 0

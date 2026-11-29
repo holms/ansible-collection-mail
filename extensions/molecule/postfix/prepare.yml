@@ -1,0 +1,42 @@
+---
+# Collection development trick: the scenario exercises the working tree as
+# holms.mail, so link the repository into the Ansible collection path.
+- name: Link collection into the Ansible collection path
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Create collection namespace directory
+      ansible.builtin.file:
+        path: "{{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/.collections/ansible_collections/holms"
+        state: directory
+        mode: "0755"
+
+    - name: Symlink the working tree as holms.mail
+      ansible.builtin.file:
+        src: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
+        dest: "{{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/.collections/ansible_collections/holms/mail"
+        state: link
+        force: true
+
+- name: Prepare
+  hosts: "{{ lookup('ansible.builtin.env', 'MOLECULE_PLATFORM') | default('molecule', true) }}"
+  gather_facts: true
+  tasks:
+    - name: Install swaks on the Debian family
+      ansible.builtin.apt:
+        name: swaks
+        state: present
+        update_cache: true
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Install swaks on the Enterprise Linux family
+      ansible.builtin.dnf:
+        name: swaks
+        state: present
+        enablerepo: "{{ omit if ansible_facts['distribution'] == 'Fedora' else 'epel' }}"
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    - name: Install dkimpy for signature verification
+      ansible.builtin.shell: |
+        python3 -m pip install dkimpy 2>/dev/null || python3 -m pip install --break-system-packages dkimpy
+      changed_when: false

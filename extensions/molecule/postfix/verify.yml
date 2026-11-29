@@ -1,0 +1,206 @@
+---
+- name: Verify
+  hosts: "{{ lookup('ansible.builtin.env', 'MOLECULE_PLATFORM') | default('molecule', true) }}"
+  gather_facts: true
+  tasks:
+    - name: Gather service facts
+      ansible.builtin.service_facts:
+
+    - name: Verify services are running
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.services['opendkim.service']['state'] == 'running'
+
+    - name: Verify postfix configuration passes its own checks
+      ansible.builtin.command: postfix check
+      changed_when: false
+
+    - name: Read main.cf
+      ansible.builtin.slurp:
+        src: /etc/postfix/main.cf
+      register: postfix_maincf
+
+    - name: Verify main.cf security configuration
+      ansible.builtin.assert:
+        that:
+          - postfix_maincf.content | b64decode is search('smtpd_relay_restrictions = permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination')
+          - postfix_maincf.content | b64decode is search('smtpd_tls_auth_only = yes')
+          - postfix_maincf.content | b64decode is search('smtpd_tls_protocols = >=TLSv1.2')
+          - postfix_maincf.content | b64decode is search('smtpd_milters = inet:127.0.0.1:8891')
+          - postfix_maincf.content | b64decode is search('non_smtpd_milters = inet:127.0.0.1:8891')
+          - postfix_maincf.content | b64decode is search('smtpd_sasl_type = dovecot')
+          - postfix_maincf.content | b64decode is search('bulk_gmail_destination_concurrency_limit = 5')
+        fail_msg: "main.cf is wrong:\n{{ postfix_maincf.content | b64decode }}"
+
+    - name: Read master.cf
+      ansible.builtin.slurp:
+        src: /etc/postfix/master.cf
+      register: postfix_mastercf
+
+    - name: Verify master.cf services
+      ansible.builtin.assert:
+        that:
+          - postfix_mastercf.content | b64decode is search('(?m)^submission inet')
+          - postfix_mastercf.content | b64decode is search('(?m)^smtps     inet')
+          - postfix_mastercf.content | b64decode is search('(?m)^cleanup_submit unix')
+          - postfix_mastercf.content | b64decode is search('(?m)^bulk_gmail unix')
+          - postfix_mastercf.content | b64decode is search('(?m)^smtp      inet')
+        fail_msg: "master.cf is wrong:\n{{ postfix_mastercf.content | b64decode }}"
+
+    - name: Verify transport map resolves gmail to the bulk lane
+      ansible.builtin.command: postmap -q gmail.com hash:/etc/postfix/transport
+      register: postfix_transport_lookup
+      changed_when: false
+
+    - name: Assert gmail lane mapping
+      ansible.builtin.assert:
+        that:
+          - postfix_transport_lookup.stdout | trim == 'bulk_gmail:'
+
+    - name: Verify submission listeners accept connections
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ item }}"
+        timeout: 5
+      loop:
+        - 25
+        - 587
+        - 465
+
+    # Real relay rejection: the container's own non-loopback address is not
+    # in mynetworks, so relaying through it must be refused.
+    - name: Attempt unauthenticated relay through a non-trusted address
+      ansible.builtin.command: >-
+        swaks --server {{ ansible_facts.default_ipv4.address }}:25
+        --from sender@example.test --to recipient@example.org
+        --timeout 10
+      register: postfix_relay_attempt
+      changed_when: false
+      failed_when: false
+
+    - name: Assert relaying was rejected
+      ansible.builtin.assert:
+        that:
+          - postfix_relay_attempt.stdout is search('554|Relay access denied|5\.7\.1')
+        fail_msg: "Relay attempt was not rejected:\n{{ postfix_relay_attempt.stdout }}"
+
+    # Real delivery: mail to the bounce mailbox goes through smtpd, gets
+    # DKIM-signed and is delivered to the Maildir by the virtual agent.
+    - name: Send test mail to the bounce mailbox
+      ansible.builtin.command: >-
+        swaks --server 127.0.0.1:25
+        --from news@example.test --to bounces@example.test
+        --header "Subject: molecule-dkim-test" --body "molecule test body"
+      changed_when: true
+
+    - name: Wait for delivery to the bounce Maildir
+      ansible.builtin.shell: |
+        set -o pipefail
+        ls /var/vmail/example.test/bounces/new/* 2>/dev/null | head -1
+      args:
+        executable: /bin/bash
+      register: postfix_bounce_mail
+      changed_when: false
+      retries: 10
+      delay: 2
+      until: postfix_bounce_mail.stdout | length > 0
+
+    - name: Read delivered bounce mail
+      ansible.builtin.slurp:
+        src: "{{ postfix_bounce_mail.stdout | trim }}"
+      register: postfix_delivered_mail
+
+    - name: Verify the delivered mail is DKIM-signed
+      ansible.builtin.assert:
+        that:
+          - postfix_delivered_mail.content | b64decode is search('DKIM-Signature:')
+          - postfix_delivered_mail.content | b64decode is search('d=example.test')
+          - postfix_delivered_mail.content | b64decode is search('s=mail')
+        fail_msg: "Delivered mail is missing its DKIM signature:\n{{ postfix_delivered_mail.content | b64decode }}"
+
+    # Cryptographic verification of the signature with dkimpy.
+    - name: Save delivered mail for verification
+      ansible.builtin.copy:
+        content: "{{ postfix_delivered_mail.content | b64decode }}"
+        dest: /tmp/molecule-delivered.eml
+        mode: "0644"
+
+    - name: Extract DKIM public key into a DNS-style record file
+      ansible.builtin.shell: |
+        set -o pipefail
+        printf 'mail._domainkey.example.test. TXT "v=DKIM1; k=rsa; p=%s"\n' \
+          "$(openssl rsa -in /etc/opendkim/keys/example.test/mail.private -pubout -outform der 2>/dev/null | openssl base64 -A)" \
+          > /tmp/molecule-dkim-dns.txt
+      args:
+        executable: /bin/bash
+      changed_when: true
+
+    - name: Verify DKIM signature cryptographically
+      ansible.builtin.shell: |
+        python3 - <<'PYEOF'
+        import sys
+        import dkim
+
+        with open('/tmp/molecule-delivered.eml', 'rb') as fh:
+            message = fh.read()
+
+        # Feed dkimpy a stub DNS resolver answering with the local key.
+        key_rdata = None
+        with open('/tmp/molecule-dkim-dns.txt') as fh:
+            line = fh.read()
+        key_rdata = line.split('"')[1].encode()
+
+        def dns_lookup(name, timeout=0):
+            if b'mail._domainkey.example.test' in name:
+                return key_rdata
+            return None
+
+        if dkim.verify(message, dnsfunc=dns_lookup):
+            print('DKIM signature valid')
+        else:
+            print('DKIM signature INVALID')
+            sys.exit(1)
+        PYEOF
+      args:
+        executable: /bin/bash
+      register: postfix_dkim_verify
+      changed_when: false
+
+    - name: Read bounce mail count for idempotence baseline
+      ansible.builtin.command: postconf -h smtpd_relay_restrictions
+      register: postfix_postconf_relay
+      changed_when: false
+
+    - name: Assert relay restrictions value
+      ansible.builtin.assert:
+        that:
+          - postfix_postconf_relay.stdout | trim == 'permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination'
+
+    - name: Probe STARTTLS negotiation on submission
+      ansible.builtin.shell: |
+        set -o pipefail
+        echo QUIT | openssl s_client -connect 127.0.0.1:587 -starttls smtp 2>&1 | grep -oE 'TLSv1\.[0-9]' | grep -oE '1\.[0-9]' | head -1
+      args:
+        executable: /bin/bash
+      register: postfix_starttls_probe
+      changed_when: false
+
+    - name: Assert STARTTLS negotiates TLS 1.2 or better
+      ansible.builtin.assert:
+        that:
+          - postfix_starttls_probe.stdout | trim is version('1.2', '>=')
+        fail_msg: "STARTTLS probe failed:\n{{ postfix_starttls_probe.stdout }}"
+
+    - name: Verify DNS report exists and contains the DKIM record
+      ansible.builtin.slurp:
+        src: /etc/postfix/dns-records.txt
+      register: postfix_dns_report
+
+    - name: Assert DNS report content
+      ansible.builtin.assert:
+        that:
+          - postfix_dns_report.content | b64decode is search('v=spf1')
+          - postfix_dns_report.content | b64decode is search('mail._domainkey.example.test')
+          - postfix_dns_report.content | b64decode is search('v=DKIM1; k=rsa; p=')
+          - postfix_dns_report.content | b64decode is search('v=DMARC1; p=none')
+        fail_msg: "DNS report is wrong:\n{{ postfix_dns_report.content | b64decode }}"

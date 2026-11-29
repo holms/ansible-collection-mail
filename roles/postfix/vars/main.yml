@@ -1,0 +1,15 @@
+---
+postfix_firewalld_services: >-
+  {{ (['smtp'] if postfix_inbound_mx | bool else [])
+     + (['submission'] if postfix_submission | bool else [])
+     + (['smtps'] if postfix_smtps | bool else []) }}
+
+postfix_debian_packages: >-
+  {{ ['postfix', 'dnsutils', 'openssl', 'ca-certificates']
+     + (['opendkim', 'opendkim-tools'] if postfix_dkim_signer == 'opendkim' else [])
+     + (['certbot'] if postfix_tls_cert == 'letsencrypt' else []) }}
+
+postfix_redhat_packages: >-
+  {{ ['postfix', 'bind-utils', 'openssl', 'ca-certificates']
+     + (['opendkim'] if postfix_dkim_signer == 'opendkim' else [])
+     + (['certbot'] if postfix_tls_cert == 'letsencrypt' else []) }}

@@ -1,0 +1,9 @@
+# Managed by Ansible (holms.mail.postfix).
+127.0.0.1
+::1
+localhost
+{{ postfix_hostname }}
+{% for ip in postfix_sending_ips %}
+{{ ip.helo }}
+{{ ip.address }}
+{% endfor %}

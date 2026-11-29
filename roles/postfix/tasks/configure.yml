@@ -1,0 +1,166 @@
+---
+- name: Create vmail user for virtual mailboxes
+  ansible.builtin.user:
+    name: vmail
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+    comment: "Virtual mailboxes"
+  when: postfix_bounce_domain | length > 0
+
+- name: Read vmail uid and gid
+  ansible.builtin.getent:
+    database: passwd
+    key: vmail
+  when: postfix_bounce_domain | length > 0
+
+- name: Compute vmail ids
+  ansible.builtin.set_fact:
+    postfix_vmail_uid: "{{ ansible_facts.getent_passwd.vmail[1] }}"
+    postfix_vmail_gid: "{{ ansible_facts.getent_passwd.vmail[2] }}"
+  when: postfix_bounce_domain | length > 0
+
+- name: Create virtual mail storage
+  ansible.builtin.file:
+    path: "/var/vmail/{{ postfix_bounce_domain }}/bounces"
+    state: directory
+    owner: "{{ postfix_vmail_uid }}"
+    group: "{{ postfix_vmail_gid }}"
+    mode: "0750"
+  when: postfix_bounce_domain | length > 0
+
+- name: Deploy main.cf
+  ansible.builtin.template:
+    src: main.cf.j2
+    dest: /etc/postfix/main.cf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload postfix
+
+- name: Deploy master.cf
+  ansible.builtin.template:
+    src: master.cf.j2
+    dest: /etc/postfix/master.cf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart postfix
+
+- name: Deploy submission header checks
+  ansible.builtin.template:
+    src: header_checks_submit.j2
+    dest: /etc/postfix/header_checks_submit
+    owner: root
+    group: root
+    mode: "0644"
+  when: postfix_strip_headers | bool
+  notify: Reload postfix
+
+- name: Deploy transport map
+  ansible.builtin.template:
+    src: transport.j2
+    dest: /etc/postfix/transport
+    owner: root
+    group: root
+    mode: "0644"
+  when: postfix_effective_lanes | length > 0
+  register: postfix_transport_template
+  notify: Reload postfix
+
+# postmap only needs to run when the source file actually changed; this
+# keeps the role idempotent instead of rewriting the .db on every run.
+- name: Compile transport map
+  ansible.builtin.command: postmap /etc/postfix/transport
+  changed_when: false
+  when:
+    - postfix_effective_lanes | length > 0
+    - postfix_transport_template is changed
+  notify: Reload postfix
+
+- name: Deploy sender transport map
+  ansible.builtin.template:
+    src: sender_transport.j2
+    dest: /etc/postfix/sender_transport
+    owner: root
+    group: root
+    mode: "0644"
+  when: postfix_sender_transports | length > 0
+  register: postfix_sender_transport_template
+  notify: Reload postfix
+
+# postmap only needs to run when the source file actually changed; this
+# keeps the role idempotent instead of rewriting the .db on every run.
+- name: Compile sender transport map
+  ansible.builtin.command: postmap /etc/postfix/sender_transport
+  changed_when: false
+  when:
+    - postfix_sender_transports | length > 0
+    - postfix_sender_transport_template is changed
+  notify: Reload postfix
+
+- name: Deploy virtual mailbox map
+  ansible.builtin.template:
+    src: virtual_mailbox.j2
+    dest: /etc/postfix/virtual_mailbox
+    owner: root
+    group: root
+    mode: "0644"
+  when: postfix_bounce_domain | length > 0
+  register: postfix_virtual_mailbox_template
+  notify: Reload postfix
+
+# postmap only needs to run when the source file actually changed; this
+# keeps the role idempotent instead of rewriting the .db on every run.
+- name: Compile virtual mailbox map
+  ansible.builtin.command: postmap /etc/postfix/virtual_mailbox
+  changed_when: false
+  when:
+    - postfix_bounce_domain | length > 0
+    - postfix_virtual_mailbox_template is changed
+  notify: Reload postfix
+
+- name: Deploy virtual alias map
+  ansible.builtin.template:
+    src: virtual_aliases.j2
+    dest: /etc/postfix/virtual_aliases
+    owner: root
+    group: root
+    mode: "0644"
+  when: postfix_virtual_aliases | length > 0
+  register: postfix_virtual_aliases_template
+  notify: Reload postfix
+
+# postmap only needs to run when the source file actually changed; this
+# keeps the role idempotent instead of rewriting the .db on every run.
+- name: Compile virtual alias map
+  ansible.builtin.command: postmap /etc/postfix/virtual_aliases
+  changed_when: false
+  when:
+    - postfix_virtual_aliases | length > 0
+    - postfix_virtual_aliases_template is changed
+  notify: Reload postfix
+
+# A syntax error in either configuration file must surface before the
+# service is restarted into a broken state.
+- name: Validate Postfix configuration
+  ansible.builtin.command: postfix check
+  changed_when: false
+
+- name: Gather service facts for firewalld integration
+  ansible.builtin.service_facts:
+
+# firewalld ships the smtp, submission and smtps service definitions.
+- name: Allow mail services in firewalld
+  ansible.posix.firewalld:
+    service: "{{ item }}"
+    permanent: true
+    state: enabled
+    immediate: true
+  loop: "{{ postfix_firewalld_services }}"
+  loop_control:
+    label: "{{ item }}"
+  when:
+    - postfix_manage_firewall | bool
+    - ansible_facts.services['firewalld.service'] is defined
+    - ansible_facts.services['firewalld.service']['state'] == 'running'

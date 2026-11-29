@@ -1,0 +1,8 @@
+---
+# Test identity. mx.example.test uses the .test TLD (RFC 2606) so nothing
+# real can ever resolve; DNS verification warnings are expected and fine.
+postfix_hostname: mx.example.test
+postfix_domain: example.test
+postfix_tls_cert: selfsigned
+postfix_bounce_domain: example.test
+postfix_verify_dns: false

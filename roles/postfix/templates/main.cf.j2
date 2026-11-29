@@ -1,0 +1,123 @@
+# Managed by Ansible (holms.mail.postfix). Manual changes will be overwritten.
+# See postconf(5) for parameter documentation.
+
+compatibility_level = {{ postfix_compatibility_level }}
+
+# Identity
+myhostname = {{ postfix_hostname }}
+mydomain = {{ postfix_domain }}
+myorigin = $mydomain
+mydestination = $myhostname, localhost.$mydomain, localhost
+inet_interfaces = all
+inet_protocols = {{ postfix_inet_protocols }}
+mynetworks = {{ postfix_mynetworks | join(' ') }}
+
+biff = no
+append_dot_mydomain = no
+readme_directory = no
+recipient_delimiter = +
+
+{% if not postfix_local_delivery | bool %}
+# Relay host: no system-user mailboxes. Locally generated bounces and
+# notices still work; they never touch the local delivery agent.
+local_transport = error:local delivery is disabled on this relay
+alias_maps =
+{% endif %}
+
+# ---------------------------------------------------------------------------
+# Session policy. Relaying requires SASL authentication or a trusted network;
+# nothing else can use this server as a relay.
+# ---------------------------------------------------------------------------
+smtpd_relay_restrictions = permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination
+smtpd_recipient_restrictions = permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination
+smtpd_helo_required = yes
+disable_vrfy_command = yes
+smtpd_data_restrictions = reject_multi_recipient_bounce
+# Locally injected applications may request VERP envelope splitting.
+smtpd_authorized_verp_clients = $mynetworks
+
+# ---------------------------------------------------------------------------
+# TLS
+# ---------------------------------------------------------------------------
+smtpd_tls_security_level = may
+smtpd_tls_auth_only = yes
+smtpd_tls_cert_file = {{ postfix_effective_cert_file }}
+smtpd_tls_key_file = {{ postfix_effective_key_file }}
+smtpd_tls_protocols = >=TLSv1.2
+smtpd_tls_mandatory_protocols = >=TLSv1.2
+smtpd_tls_session_cache_database = btree:/var/lib/postfix/smtpd_scache
+smtpd_tls_session_cache_timeout = 3600s
+tls_preempt_cipherlist = yes
+
+# Outbound: encrypt when the remote side offers it.
+smtp_tls_security_level = may
+smtp_tls_protocols = >=TLSv1.2
+smtp_tls_loglevel = 1
+
+# ---------------------------------------------------------------------------
+# SASL (Dovecot). Fails closed when Dovecot is absent.
+# ---------------------------------------------------------------------------
+{% if postfix_sasl_enable | bool %}
+smtpd_sasl_auth_enable = yes
+smtpd_sasl_type = dovecot
+smtpd_sasl_path = private/auth
+smtpd_sasl_security_options = noanonymous, noplaintext
+smtpd_sasl_tls_security_options = noanonymous
+broken_sasl_auth_clients = yes
+{% endif %}
+
+# ---------------------------------------------------------------------------
+# DKIM milter
+# ---------------------------------------------------------------------------
+{% if postfix_dkim_signer != 'none' %}
+milter_default_action = accept
+smtpd_milters = inet:127.0.0.1:8891
+non_smtpd_milters = inet:127.0.0.1:8891
+{% endif %}
+
+# ---------------------------------------------------------------------------
+# Transport maps
+# ---------------------------------------------------------------------------
+{% if postfix_provider_throttling | bool or postfix_effective_lanes | length > 0 %}
+transport_maps = hash:/etc/postfix/transport
+{% endif %}
+{% if postfix_sender_transports | length > 0 %}
+sender_dependent_default_transport_maps = hash:/etc/postfix/sender_transport
+{% endif %}
+
+# ---------------------------------------------------------------------------
+# Queue tuning for bulk sending
+# ---------------------------------------------------------------------------
+maximal_queue_lifetime = {{ postfix_maximal_queue_lifetime }}
+bounce_queue_lifetime = {{ postfix_bounce_queue_lifetime }}
+initial_destination_concurrency = 5
+default_destination_concurrency_limit = 10
+{% if postfix_provider_throttling | bool %}
+{% for lane_name, lane in postfix_effective_lanes.items() %}
+{{ lane_name }}_destination_concurrency_limit = {{ lane.concurrency }}
+{{ lane_name }}_destination_rate_delay = {{ lane.rate_delay }}
+{{ lane_name }}_destination_recipient_limit = {{ lane.recipient_limit }}
+{% endfor %}
+{% endif %}
+{% for ip in postfix_sending_ips %}
+smtp_{{ ip.name }}_destination_concurrency_limit = {{ postfix_ip_transport_concurrency }}
+{% endfor %}
+
+# ---------------------------------------------------------------------------
+# Virtual domains: bounce mailboxes and aliases
+# ---------------------------------------------------------------------------
+{% if postfix_bounce_domain | length > 0 %}
+virtual_mailbox_domains = {{ postfix_bounce_domain }}
+virtual_mailbox_base = /var/vmail
+virtual_mailbox_maps = hash:/etc/postfix/virtual_mailbox
+virtual_uid_maps = static:{{ postfix_vmail_uid }}
+virtual_gid_maps = static:{{ postfix_vmail_gid }}
+virtual_minimum_uid = 100
+{% endif %}
+{% if postfix_virtual_aliases | length > 0 %}
+virtual_alias_maps = hash:/etc/postfix/virtual_aliases
+{% endif %}
+
+{% for key, value in postfix_maincf_extra.items() %}
+{{ key }} = {{ value }}
+{% endfor %}

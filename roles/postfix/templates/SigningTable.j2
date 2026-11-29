@@ -1,0 +1,4 @@
+# Managed by Ansible (holms.mail.postfix).
+{% for d in postfix_effective_dkim_domains %}
+*@{{ d.domain }} {{ d.selector }}._domainkey.{{ d.domain }}
+{% endfor %}

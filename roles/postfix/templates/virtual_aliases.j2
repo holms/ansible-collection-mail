@@ -1,0 +1,4 @@
+# Managed by Ansible (holms.mail.postfix). postmap after editing.
+{% for src, dst in postfix_virtual_aliases.items() %}
+{{ src }} {{ dst }}
+{% endfor %}

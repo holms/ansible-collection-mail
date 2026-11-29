@@ -1,0 +1,70 @@
+---
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  when: ansible_facts['os_family'] == 'Debian'
+
+# certbot and opendkim live in EPEL on the Enterprise Linux family; Fedora
+# ships them in its native repositories.
+- name: Install EPEL repository
+  ansible.builtin.dnf:
+    name: epel-release
+    state: present
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - ansible_facts['distribution'] != 'Fedora'
+
+- name: Install packages on the Debian family
+  ansible.builtin.apt:
+    name: "{{ postfix_debian_packages }}"
+    state: present
+  when: ansible_facts['os_family'] == 'Debian'
+
+# opendkim's libmemcached dependency lives in CRB (CodeReady Builder) on
+# the EL family, which ships disabled; enable it transactionally so the
+# dependency resolves without permanently changing repo configuration.
+- name: Install packages on the Enterprise Linux family
+  ansible.builtin.dnf:
+    name: "{{ postfix_redhat_packages }}"
+    state: present
+    enablerepo: "{{ omit if ansible_facts['distribution'] == 'Fedora' else 'epel,crb' }}"
+  when: ansible_facts['os_family'] == 'RedHat'
+
+# Compatibility level: postfix warns until it is pinned. Map the installed
+# version to the nearest level it knows.
+- name: Detect Postfix version
+  ansible.builtin.command: postconf mail_version
+  register: postfix_mail_version
+  changed_when: false
+
+- name: Compute compatibility level
+  ansible.builtin.set_fact:
+    postfix_compatibility_level: >-
+      {% set v = (postfix_mail_version.stdout | regex_search('mail_version = ([0-9.]+)', '\1') | first).split('.') | map('int') | list -%}
+      {{ '3.10' if v[0] > 3 or (v[0] == 3 and v[1] >= 10)
+         else ('3.6' if v[0] == 3 and v[1] >= 6
+         else ('3.1' if v[0] == 3 and v[1] >= 1
+         else ('3' if v[0] == 3 else '2'))) }}
+
+- name: Compute effective DKIM domains
+  ansible.builtin.set_fact:
+    postfix_effective_dkim_domains: >-
+      {{ postfix_dkim_domains if postfix_dkim_domains | length > 0
+         else [{ 'domain': postfix_domain, 'selector': postfix_dkim_selector }] }}
+
+# Transport names get a bulk_ prefix so they cannot collide with the
+# built-in smtp service or sending-IP transports.
+- name: Compute effective provider lanes
+  ansible.builtin.set_fact:
+    postfix_effective_lanes: >-
+      {{ postfix_effective_lanes | default({}) | combine({ 'bulk_' + item.key: item.value }) }}
+  loop: "{{ postfix_provider_lanes | dict2items }}"
+  loop_control:
+    label: "bulk_{{ item.key }}"
+  when: postfix_provider_throttling | bool
+
+- name: Default lanes to empty when throttling is disabled
+  ansible.builtin.set_fact:
+    postfix_effective_lanes: {}
+  when: not postfix_provider_throttling | bool

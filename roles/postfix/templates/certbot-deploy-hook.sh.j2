@@ -1,0 +1,18 @@
+#!/bin/sh
+# Managed by Ansible (holms.mail.postfix).
+# Sync renewed certificates into /etc/postfix/tls and reload the services
+# that consume them. Copying avoids SELinux and permission problems with
+# the /etc/letsencrypt archive layout.
+set -eu
+for domain_dir in /etc/letsencrypt/live/*/; do
+  domain="$(basename "$domain_dir")"
+  [ "$domain" = "README" ] && continue
+  mkdir -p "/etc/postfix/tls/$domain"
+  cp -L "$domain_dir/fullchain.pem" "/etc/postfix/tls/$domain/fullchain.pem"
+  cp -L "$domain_dir/privkey.pem" "/etc/postfix/tls/$domain/privkey.pem"
+  chmod 644 "/etc/postfix/tls/$domain/fullchain.pem"
+  chmod 640 "/etc/postfix/tls/$domain/privkey.pem"
+  chown root:postfix "/etc/postfix/tls/$domain/privkey.pem"
+done
+systemctl reload postfix 2>/dev/null || postfix reload 2>/dev/null || true
+systemctl reload dovecot 2>/dev/null || true

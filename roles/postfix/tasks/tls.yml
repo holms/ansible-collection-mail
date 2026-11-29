@@ -1,0 +1,186 @@
+---
+# Certificates are always consumed from /etc/postfix/tls — provided and
+# Let's Encrypt material is copied there, which keeps Postfix independent of
+# SELinux contexts and group permissions in other directories.
+- name: Create postfix TLS directory
+  ansible.builtin.file:
+    path: "/etc/postfix/tls/{{ postfix_hostname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# --- selfsigned -------------------------------------------------------------
+- name: Generate self-signed certificate
+  ansible.builtin.command: >-
+    openssl req -new -nodes -x509 -days 3650
+    -subj "/CN={{ postfix_hostname }}"
+    -addext "subjectAltName=DNS:{{ postfix_hostname }}"
+    -keyout "/etc/postfix/tls/{{ postfix_hostname }}/privkey.pem"
+    -out "/etc/postfix/tls/{{ postfix_hostname }}/fullchain.pem"
+  args:
+    creates: "/etc/postfix/tls/{{ postfix_hostname }}/fullchain.pem"
+  when: postfix_tls_cert == 'selfsigned'
+  notify: Reload postfix
+
+# --- provided ---------------------------------------------------------------
+- name: Copy provided certificate
+  ansible.builtin.copy:
+    src: "{{ postfix_tls_cert_file }}"
+    dest: "/etc/postfix/tls/{{ postfix_hostname }}/fullchain.pem"
+    remote_src: true
+    mode: "0644"
+  when: postfix_tls_cert == 'provided'
+  notify: Reload postfix
+
+- name: Copy provided private key
+  ansible.builtin.copy:
+    src: "{{ postfix_tls_key_file }}"
+    dest: "/etc/postfix/tls/{{ postfix_hostname }}/privkey.pem"
+    remote_src: true
+    owner: root
+    group: postfix
+    mode: "0640"
+  when: postfix_tls_cert == 'provided'
+  notify: Reload postfix
+
+# --- letsencrypt --------------------------------------------------------------
+# Pattern shared with the holms.balancer role: webroot authentication only,
+# certbot never edits managed configuration, renewal timers enabled,
+# deploy hook syncs certificates and reloads.
+- name: Create ACME webroot
+  ansible.builtin.file:
+    path: "{{ postfix_acme_webroot }}/.well-known/acme-challenge"
+    state: directory
+    mode: "0755"
+  when: postfix_tls_cert == 'letsencrypt'
+
+- name: Create certbot deploy-hook directory
+  ansible.builtin.file:
+    path: /etc/letsencrypt/renewal-hooks/deploy
+    state: directory
+    mode: "0755"
+  when: postfix_tls_cert == 'letsencrypt'
+
+- name: Deploy certificate sync hook for renewals
+  ansible.builtin.template:
+    src: certbot-deploy-hook.sh.j2
+    dest: /etc/letsencrypt/renewal-hooks/deploy/postfix-mail.sh
+    mode: "0755"
+  when: postfix_tls_cert == 'letsencrypt'
+
+# service_facts deliberately enumerates only --type service, so renewal
+# timers are found by their unit-file paths instead.
+- name: Locate certbot renewal timer units
+  ansible.builtin.stat:
+    path: "{{ item.path }}"
+  loop:
+    - { unit: certbot.timer, path: /usr/lib/systemd/system/certbot.timer }
+    - { unit: certbot.timer, path: /lib/systemd/system/certbot.timer }
+    - { unit: certbot-renew.timer, path: /usr/lib/systemd/system/certbot-renew.timer }
+    - { unit: certbot-renew.timer, path: /lib/systemd/system/certbot-renew.timer }
+  loop_control:
+    label: "{{ item.path }}"
+  register: postfix_certbot_timer_stats
+  when: postfix_tls_cert == 'letsencrypt'
+
+- name: Enable certbot renewal timers
+  ansible.builtin.service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop: >-
+    {{ postfix_certbot_timer_stats.results | default([])
+       | selectattr('stat.exists') | map(attribute='item') | map(attribute='unit')
+       | unique | list }}
+  loop_control:
+    label: "{{ item }}"
+  when: postfix_tls_cert == 'letsencrypt'
+
+# Decide the authenticator once: webroot when nginx is installed (the
+# holms.balancer layout serves postfix_acme_webroot), otherwise standalone.
+- name: Detect nginx for webroot authentication
+  ansible.builtin.stat:
+    path: /usr/sbin/nginx
+  register: postfix_nginx_binary
+  when:
+    - postfix_tls_cert == 'letsencrypt'
+    - postfix_letsencrypt_method == 'auto'
+
+- name: Compute certbot authenticator
+  ansible.builtin.set_fact:
+    postfix_certbot_authenticator: >-
+      {{ postfix_letsencrypt_method if postfix_letsencrypt_method != 'auto'
+         else ('webroot' if postfix_nginx_binary.stat.exists | default(false) else 'standalone') }}
+  when: postfix_tls_cert == 'letsencrypt'
+
+- name: Check for an existing Let's Encrypt certificate
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ postfix_hostname }}/fullchain.pem"
+  register: postfix_letsencrypt_cert_present
+  when: postfix_tls_cert == 'letsencrypt'
+
+# Failures are collected and reported at the end so a missing DNS record
+# cannot strand the rest of the configuration.
+- name: Issue Let's Encrypt certificate
+  ansible.builtin.command:
+    argv: "{{ postfix_certbot_argv.split() }}"
+  vars:
+    postfix_certbot_argv: >-
+      {{ postfix_certbot_command }} certonly
+      {{ '--webroot --webroot-path ' ~ postfix_acme_webroot
+         if postfix_certbot_authenticator == 'webroot' else '--standalone' }}
+      -d {{ postfix_hostname }}
+      --agree-tos --email {{ postfix_letsencrypt_email }}
+      --non-interactive --keep-until-expiring
+      --deploy-hook /etc/letsencrypt/renewal-hooks/deploy/postfix-mail.sh
+      {{ '--staging' if postfix_letsencrypt_staging | bool else '' }}
+  register: postfix_issuance
+  ignore_errors: true
+  changed_when: true
+  when:
+    - postfix_tls_cert == 'letsencrypt'
+    - not postfix_letsencrypt_cert_present.stat.exists
+
+# Idempotent initial sync; renewals are handled by the deploy hook.
+- name: Copy issued certificate into postfix TLS directory
+  ansible.builtin.copy:
+    src: "/etc/letsencrypt/live/{{ postfix_hostname }}/fullchain.pem"
+    dest: "/etc/postfix/tls/{{ postfix_hostname }}/fullchain.pem"
+    remote_src: true
+    mode: "0644"
+  when:
+    - postfix_tls_cert == 'letsencrypt'
+    - postfix_letsencrypt_cert_present.stat.exists
+  notify: Reload postfix
+
+- name: Copy issued private key into postfix TLS directory
+  ansible.builtin.copy:
+    src: "/etc/letsencrypt/live/{{ postfix_hostname }}/privkey.pem"
+    dest: "/etc/postfix/tls/{{ postfix_hostname }}/privkey.pem"
+    remote_src: true
+    owner: root
+    group: postfix
+    mode: "0640"
+  when:
+    - postfix_tls_cert == 'letsencrypt'
+    - postfix_letsencrypt_cert_present.stat.exists
+  notify: Reload postfix
+
+- name: Report Let's Encrypt issuance failure
+  ansible.builtin.fail:
+    msg: >-
+      Let's Encrypt issuance failed for {{ postfix_hostname }}:
+      {{ postfix_issuance.stderr | default(postfix_issuance.msg) }}
+      Check that the name resolves to this host and port 80 is reachable
+      (standalone) or served by nginx (webroot). Re-run the role to retry.
+  when:
+    - postfix_tls_cert == 'letsencrypt'
+    - postfix_issuance is not skipped
+    - postfix_issuance.failed | default(false)
+    - not postfix_letsencrypt_cert_present.stat.exists
+
+- name: Compute effective certificate paths
+  ansible.builtin.set_fact:
+    postfix_effective_cert_file: "/etc/postfix/tls/{{ postfix_hostname }}/fullchain.pem"
+    postfix_effective_key_file: "/etc/postfix/tls/{{ postfix_hostname }}/privkey.pem"
