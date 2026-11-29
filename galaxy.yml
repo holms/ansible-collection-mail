@@ -26,3 +26,9 @@ dependencies:
   ansible.posix: ">=1.5.0"
 build_ignore:
   - '*.tar.gz'
+  - '.ansible'
+  - '.github'
+  - 'extensions'
+  - '.gitignore'
+  - '.ansible-lint'
+  - 'requirements.txt'

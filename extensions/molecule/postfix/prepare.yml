@@ -36,6 +36,29 @@
         enablerepo: "{{ omit if ansible_facts['distribution'] == 'Fedora' else 'epel' }}"
       when: ansible_facts['os_family'] == 'RedHat'
 
+    # certbot shim: mimics successful issuance by writing a self-signed
+    # certificate into the /etc/letsencrypt/live layout, so the certbot
+    # integration (hooks, copies, timers) is exercised offline.
+    - name: Install certbot shim
+      ansible.builtin.copy:
+        dest: /opt/certbot-shim/certbot
+        mode: "0755"
+        content: |
+          #!/bin/bash
+          domain=""
+          while [ $# -gt 0 ]; do
+            if [ "$1" = "-d" ]; then domain="$2"; shift 2; continue; fi
+            shift
+          done
+          [ -z "$domain" ] && echo "no domain" >&2 && exit 1
+          dir="/etc/letsencrypt/live/$domain"
+          mkdir -p "$dir"
+          if [ ! -f "$dir/fullchain.pem" ]; then
+            openssl req -new -nodes -x509 -days 90 -subj "/CN=$domain"               -addext "subjectAltName=DNS:$domain"               -keyout "$dir/privkey.pem" -out "$dir/fullchain.pem" 2>/dev/null
+          fi
+          echo "Congratulations! Simulated certificate for $domain"
+          exit 0
+
     - name: Install dkimpy for signature verification
       ansible.builtin.shell: |
         python3 -m pip install dkimpy 2>/dev/null || python3 -m pip install --break-system-packages dkimpy
