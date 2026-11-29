@@ -68,10 +68,17 @@
         - 465
 
     # Real relay rejection: the container's own non-loopback address is not
-    # in mynetworks, so relaying through it must be refused.
+    # in mynetworks, so relaying through it must be refused. hostname -i is
+    # used because default_ipv4 is not populated on every distro's network
+    # facts gatherer inside containers.
+    - name: Detect the non-loopback address
+      ansible.builtin.command: hostname -i
+      register: postfix_host_ips
+      changed_when: false
+
     - name: Attempt unauthenticated relay through a non-trusted address
       ansible.builtin.command: >-
-        swaks --server {{ ansible_facts.default_ipv4.address }}:25
+        swaks --server {{ postfix_host_ips.stdout.split()[0] }}:25
         --helo mx.example.test --from sender@example.test --to recipient@example.org
         --timeout 10
       register: postfix_relay_attempt
