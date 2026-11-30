@@ -14,6 +14,7 @@
     - name: Apply holms.mail.rspamd role
       ansible.builtin.include_role:
         name: holms.mail.rspamd
+      when: ansible_facts['distribution'] != 'Fedora'
 
     - name: Apply holms.mail.roundcube role
       ansible.builtin.include_role:

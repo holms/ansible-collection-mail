@@ -2,12 +2,22 @@
 # PHP >= 8.1 is required by roundcube 1.7. Everywhere except EL9 the distro
 # default php-fpm is new enough; EL9 defaults to 8.0, so its module stream
 # is switched to 8.3 first.
+- name: Check the active php module stream on EL9
+  ansible.builtin.command: dnf module list php --enabled
+  register: roundcube_php_stream
+  changed_when: false
+  failed_when: false
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - ansible_facts['distribution_major_version'] | int == 9
+
 - name: Enable the php 8.3 module stream on EL9
   ansible.builtin.command: dnf module enable -y php:8.3
   changed_when: true
   when:
     - ansible_facts['os_family'] == 'RedHat'
     - ansible_facts['distribution_major_version'] | int == 9
+    - "'8.3' not in roundcube_php_stream.stdout"
 
 - name: Install php and nginx on the Debian family
   ansible.builtin.apt:

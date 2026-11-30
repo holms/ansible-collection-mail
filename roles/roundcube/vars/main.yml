@@ -23,7 +23,3 @@ roundcube_php_packages_redhat:
 
 roundcube_php_packages: "{{ roundcube_php_packages_debian if ansible_facts['os_family'] == 'Debian' else roundcube_php_packages_redhat }}"
 
-# php-fpm fastcgi endpoint: Debian/Ubuntu use versioned unix sockets, EL a
-# fixed one.
-roundcube_php_fpm_socket: >-
-  {{ '/run/php/php' ~ ansible_facts['distribution_version'] ~ '-fpm.sock' if false else '' }}
