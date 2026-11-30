@@ -1,0 +1,114 @@
+# Testing
+
+Every role in this collection is tested with Molecule against real systemd
+containers on Debian 12/13, Ubuntu 24.04, Rocky Linux 9/10 and Fedora 42 —
+the same matrix CI runs. The tests are behavioral, not presence checks:
+mail is really sent, signed, delivered, and authenticated against.
+
+## Running locally
+
+```bash
+# one platform, one scenario
+MOLECULE_PLATFORM=molecule-debian13 molecule test -s dovecot
+MOLECULE_PLATFORM=molecule-rockylinux9 molecule test -s postfix
+
+# iterate without destroy/create cycles
+molecule converge -s dovecot   # build + apply roles
+molecule verify -s dovecot     # run assertions against the live container
+molecule destroy -s dovecot
+```
+
+Scenarios live in `extensions/molecule/<scenario>/` and symlink the repo
+root into `.collections`, so tests always exercise the working tree rather
+than an installed Galaxy release.
+
+### Podman machine memory
+
+Two parallel full-stack runs (postfix + dovecot + opendkim + systemd each)
+OOM a 4 GB podman machine — containers die mid-run with Ansible reporting
+`UNREACHABLE` / "Failed to create temporary directory". Run scenarios
+serially, or raise the machine's memory.
+
+### Do not overlap manual steps with a running test
+
+`molecule test` ends with `destroy`. If you run `molecule converge` for the
+same platform while a test is in flight, the destroy phase removes the
+container underneath your run — failures look like random "container not
+found" noise.
+
+## Dovecot auth penalty — why negative tests run LAST
+
+Dovecot tracks failed logins per source IP (anvil penalty). Consequences,
+measured in the test containers:
+
+- each failure response itself is delayed ~2 s (`auth_failure_delay`)
+- accumulated penalty delays *all* later authentication from that IP —
+  even successful logins — by seconds (penalty 2 measured ≈4 s extra)
+- successes reduce the penalty; it also decays over time (roughly a minute)
+
+This is desirable production behavior (it is the built-in brute-force
+slowdown, and postfix SASL auth goes through the same dovecot auth). But in
+a test suite that intentionally performs bad logins, any positive auth probe
+running *after* a negative one will flake against its timeouts. Therefore:
+
+1. All positive authentication tests run first, at penalty 0.
+2. Negative tests (bad password, locked accounts) run last and use
+   blocking reads with generous timeouts (30 s) instead of fixed `sleep`
+   gaps — the response always arrives eventually, sleeps are a race.
+
+Check the current penalty state in a live container with `doveadm penalty`.
+
+Note: postfix-level rejections (e.g. plaintext auth refused by
+`smtpd_tls_auth_only`) never reach dovecot and do not generate penalty.
+
+## Probe pitfalls already burned into the suite
+
+- **`openssl s_client` output is vacuous for TLS verification.** It prints
+  TLS-version-looking text in its own chatter even when the handshake
+  fails. A STARTTLS probe must assert on something that only exists after
+  a successful negotiation — use swaks output, or check for concrete
+  post-handshake protocol behavior.
+- **`swaks --quit-after STARTTLS` exits nonzero even when TLS succeeded**,
+  because it then reports the closed connection. Assert on swaks' stdout
+  (`TLS started with cipher...`), not its exit code.
+- **`socket.makefile("rb")` is read-only.** Writing STARTTLS through it
+  raises immediately. Write with `socket.sendall`, read through the file.
+- **ManageSieve re-issues capabilities after STARTTLS** (RFC 5804 MUST).
+  The post-TLS greeting must be consumed before interpreting the next
+  response as an AUTHENTICATE reply.
+- **`ls path1/* path2/*` fails when only one glob matches**, even if the
+  file you need is there. Dovecot 2.3 and 2.4 place delivered INBOX mail
+  differently (`mail/new` vs `mail/.INBOX/new`) — probe both layouts in a
+  way that tolerates one of them missing.
+- **systemd wrapper services misreport state.** Debian's `postfix.service`
+  exits after spawning the real instance; `service_facts` can show it
+  stopped while postfix is healthy. Probe ports/protocols, not unit state.
+- **EL9 swaks cannot guess a HELO in containers** (no FQDN hostname) —
+  pass `--helo` explicitly or output is empty.
+- **`pipefail` is bash-only** — every shell task using pipes must set
+  `executable: /bin/bash` or it silently no-ops under dash.
+
+## Platform quirks the roles already encode
+
+- Debian's opendkim unit ships `Type=forking` with a pid-file race — the
+  role installs a `Type=simple` foreground drop-in.
+- EPEL9 has no `opendkim-genkey` — keys are generated with openssl on all
+  platforms instead.
+- EL10 splits postfix map types into subpackages and dropped hash maps —
+  the RedHat family uses `lmdb`.
+- Postfix 3.5 (EL9) rejects `>=TLSv1.2` protocol syntax and *silently
+  disables TLS* — server and client both use exclusion syntax
+  (`!SSLv2, !SSLv3, !TLSv1, !TLSv1.1`).
+- Debian's dovecot ships a `protocol lmtp` override that strips the domain
+  from usernames (`%{user | username | lower}`) — correct for system
+  users, fatal for virtual ones. The role overrides it.
+- Debian's default `mail_inbox_path` points at system mbox and must be
+  overridden for virtual mailboxes.
+- Pigeonhole 2.4.1 breaks on explicit `sieve_script` storage blocks
+  (`t_readlink() on active sieve symlink '(null)'`) — the role relies on
+  built-in defaults on 2.4.
+
+## CI
+
+`.github/workflows/ci.yml` runs lint, a minimum-ansible-core job, and both
+scenarios across all six platforms. Merging requires the full matrix.
