@@ -12,7 +12,10 @@
           - ansible_facts.services['rspamd.service']['state'] == 'running'
           - ansible_facts.services[redis_service_fact]['state'] == 'running'
       vars:
-        redis_service_fact: "{{ 'redis-server.service' if ansible_facts['os_family'] == 'Debian' else 'redis.service' }}"
+        redis_service_fact: >-
+          {{ 'redis-server.service' if ansible_facts['os_family'] == 'Debian'
+             else 'valkey.service' if ansible_facts['distribution_major_version'] | int >= 10
+             else 'redis.service' }}
 
     - name: Verify listeners accept connections
       ansible.builtin.wait_for:

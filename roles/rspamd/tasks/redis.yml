@@ -4,7 +4,7 @@
 # database cannot evict the host.
 - name: Cap redis memory usage
   ansible.builtin.lineinfile:
-    path: "{{ ansible_facts['os_family'] == 'Debian' and '/etc/redis/redis.conf' or '/etc/redis/redis.conf' }}"
+    path: "{{ rspamd_redis_conf }}"
     regexp: '^#?\s*maxmemory\s'
     line: "maxmemory {{ rspamd_redis_maxmemory }}"
     backrefs: false
@@ -12,7 +12,7 @@
 
 - name: Evict least recently used volatile keys first
   ansible.builtin.lineinfile:
-    path: "{{ ansible_facts['os_family'] == 'Debian' and '/etc/redis/redis.conf' or '/etc/redis/redis.conf' }}"
+    path: "{{ rspamd_redis_conf }}"
     regexp: '^#?\s*maxmemory-policy\s'
     line: "maxmemory-policy allkeys-lru"
     backrefs: false

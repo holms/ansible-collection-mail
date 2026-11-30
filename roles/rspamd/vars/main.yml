@@ -4,8 +4,21 @@
 # family). Fedora is unsupported: upstream publishes no fedora builds and
 # the centos-10 binaries need newer OpenSSL symbols than fedora 42 ships.
 
-rspamd_redis_package: "{{ 'redis-server' if ansible_facts['os_family'] == 'Debian' else 'redis' }}"
-rspamd_redis_service: "{{ 'redis-server' if ansible_facts['os_family'] == 'Debian' else 'redis' }}"
+# EL10 dropped redis from AppStream in favour of the valkey fork; rspamd
+# only speaks the redis wire protocol, so either server works. Package,
+# service and config layout follow the platform.
+rspamd_redis_package: >-
+  {{ 'redis-server' if ansible_facts['os_family'] == 'Debian'
+     else 'valkey' if ansible_facts['distribution_major_version'] | int >= 10
+     else 'redis' }}
+rspamd_redis_service: >-
+  {{ 'redis-server' if ansible_facts['os_family'] == 'Debian'
+     else 'valkey' if ansible_facts['distribution_major_version'] | int >= 10
+     else 'redis' }}
+rspamd_redis_conf: >-
+  {{ '/etc/redis/redis.conf' if ansible_facts['os_family'] == 'Debian'
+     else '/etc/valkey/valkey.conf' if ansible_facts['distribution_major_version'] | int >= 10
+     else '/etc/redis/redis.conf' }}
 
 # rspamd runs as this user; DKIM key copies must be readable by it.
 rspamd_user: _rspamd
