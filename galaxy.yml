@@ -7,7 +7,6 @@ authors:
 description: Complete mail platform — Postfix bulk MTA, Dovecot, Rspamd, Roundcube and listmonk roles
 license:
   - MIT
-license_file: LICENSE
 tags:
   - infrastructure
   - linux
