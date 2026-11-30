@@ -49,6 +49,20 @@ jobs:
           - molecule-rockylinux9
           - molecule-rockylinux10
           - molecule-fedora42
+        include:
+          # rspamd ships no Fedora package anywhere (upstream rpm targets
+          # el8/9/10 and needs OpenSSL symbols Fedora lacks), so its
+          # scenario covers the five supported platforms only.
+          - scenario: rspamd
+            platform: molecule-debian12
+          - scenario: rspamd
+            platform: molecule-debian13
+          - scenario: rspamd
+            platform: molecule-ubuntu2404
+          - scenario: rspamd
+            platform: molecule-rockylinux9
+          - scenario: rspamd
+            platform: molecule-rockylinux10
     steps:
       - name: Checkout
         uses: actions/checkout@v7
