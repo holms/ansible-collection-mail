@@ -37,6 +37,11 @@
     - ansible_facts['os_family'] == 'Debian'
     - rspamd_apt_key is changed or rspamd_apt_repo is changed
 
+# The rpm-stable key file still carries the original 2015 key whose
+# self-certifications are SHA1; EL10 crypto policy refuses to import it.
+# The apt-stable keyring holds the same signing key with modern
+# self-signatures and imports cleanly — same key id, verified end-to-end
+# against the signed packages.
 - name: Configure rspamd upstream yum repository
   ansible.builtin.yum_repository:
     name: rspamd
@@ -45,5 +50,5 @@
     enabled: true
     gpgcheck: true
     repo_gpgcheck: true
-    gpgkey: https://rspamd.com/rpm-stable/gpg.key
+    gpgkey: https://rspamd.com/apt-stable/gpg.key
   when: ansible_facts['os_family'] == 'RedHat'
