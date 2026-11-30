@@ -86,31 +86,24 @@
   register: dovecot_default_sieve
   when: dovecot_sieve | bool
 
-- name: Pre-compile the default sieve script (2.4 requirement)
+# Global scripts must be pre-compiled: on 2.4 pigeonhole refuses to compile
+# them at delivery time as the vmail user, and even on 2.3 the runtime
+# compile costs a permission error on every delivery. Do not use the command
+# module's creates here — its skip is module-level, so changed_when still
+# evaluates and breaks idempotence. A when: condition is a real skip.
+- name: Check for the compiled sieve binary
+  ansible.builtin.stat:
+    path: /var/lib/dovecot/sieve/default.svbin
+  register: dovecot_sieve_binary
+  when: dovecot_sieve | bool
+
+- name: Pre-compile the default sieve script
   ansible.builtin.command: sievec /var/lib/dovecot/sieve/default.sieve
-  args:
-    creates: /var/lib/dovecot/sieve/default.svbin
   changed_when: true
   when:
     - dovecot_sieve | bool
-    - dovecot_version is version('2.4', '>=')
+    - dovecot_default_sieve is changed or not dovecot_sieve_binary.stat.exists
   notify: Restart dovecot
-
-- name: Recompile sieve script when it changes
-  ansible.builtin.command: sievec /var/lib/dovecot/sieve/default.sieve
-  changed_when: true
-  when:
-    - dovecot_sieve | bool
-    - dovecot_version is version('2.4', '>=')
-    - dovecot_default_sieve is changed
-  notify: Restart dovecot
-
-- name: Compile default sieve script
-  ansible.builtin.command: sievec /var/lib/dovecot/sieve/default.sieve
-  changed_when: false
-  when:
-    - dovecot_sieve | bool
-    - dovecot_default_sieve is changed
 
 - name: Gather service facts for firewalld integration
   ansible.builtin.service_facts:
