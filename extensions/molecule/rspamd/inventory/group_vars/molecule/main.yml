@@ -14,10 +14,3 @@ dovecot_users:
     password: molecule-test-password-bob
 
 rspamd_controller_password: molecule-test-controller-password
-
-# Low add_header threshold so organically-scored test mail crosses it:
-# swaks-shaped mail scores ~5.8 (deterministic tooling artifacts) and lands
-# flagged in Junk, while clean minimal mail stays below 1 in the INBOX.
-rspamd_actions:
-  reject: 15
-  add_header: 1
