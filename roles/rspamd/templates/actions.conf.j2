@@ -1,9 +1,9 @@
 # Managed by Ansible (holms.mail.rspamd).
-# Metric action thresholds. Scores at or above reject are refused at SMTP
-# time; scores between add_header and reject are delivered flagged with
-# X-Spam: yes, which the dovecot sieve rule files into Junk.
-actions {
+# Metric action thresholds; this file is included inside the stock
+# actions{} block, so only bare settings go here. Scores at or above
+# reject are refused at SMTP time; scores between add_header and reject
+# are delivered flagged with X-Spam: yes, which the dovecot sieve rule
+# files into Junk.
 {% for key, value in rspamd_actions.items() %}
-  {{ key }} = {{ value }};
+{{ key }} = {{ value }};
 {% endfor %}
-}

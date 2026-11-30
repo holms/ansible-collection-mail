@@ -47,4 +47,3 @@
   loop: "{{ postfix_effective_dkim_domains }}"
   loop_control:
     label: "{{ item.domain }}"
-

@@ -120,11 +120,27 @@
     # the INBOX. swaks is unfit for this: passing an explicit Message-ID
     # duplicates the one swaks generates, which rspamd penalises heavily.
     - name: Send inbound ham through the MX port
-      ansible.builtin.command: >
-        python3 -c
-        "import smtplib;
-        m='From: friend@example.org\r\nTo: bob@example.test\r\nSubject: molecule-rspamd-ham\r\nDate: Mon, 30 Nov 2026 10:00:00 +0000\r\nMessage-ID: <molecule-ham-1@mail.example.org>\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHello bob, this is a perfectly normal message with enough body text to look like a real email conversation.\r\n';
-        s=smtplib.SMTP('127.0.0.1',25); s.sendmail('friend@example.org',['bob@example.test'],m); print('ham accepted' if s.noop()[0]==250 else 'ham failed'); s.quit()"
+      ansible.builtin.shell: |
+        python3 - <<'PYEOF'
+        import smtplib
+        m = (
+            'From: friend@example.org\r\n'
+            'To: bob@example.test\r\n'
+            'Subject: molecule-rspamd-ham\r\n'
+            'Date: Mon, 30 Nov 2026 10:00:00 +0000\r\n'
+            'Message-ID: <molecule-ham-1@mail.example.org>\r\n'
+            'Content-Type: text/plain; charset=utf-8\r\n'
+            '\r\n'
+            'Hello bob, this is a perfectly normal message with enough body '
+            'text to look like a real email conversation.\r\n'
+        )
+        s = smtplib.SMTP('127.0.0.1', 25)
+        s.sendmail('friend@example.org', ['bob@example.test'], m)
+        print('ham accepted' if s.noop()[0] == 250 else 'ham failed')
+        s.quit()
+        PYEOF
+      args:
+        executable: /bin/bash
       register: rspamd_ham_send
       changed_when: false
 
@@ -190,11 +206,26 @@
     # test add_header threshold while staying far below reject. Must be
     # accepted, flagged X-Spam: yes, and filed into Junk by sieve.
     - name: Send header-flagged spam through the MX port
-      ansible.builtin.command: >
-        python3 -c
-        "import smtplib;
-        m='From: suspect@example.net\r\nTo: bob@example.test\r\nSubject: molecule-rspamd-medium\r\nMessage-ID: <a@suspect>\r\nMessage-ID: <b@suspect>\r\n\r\nMessage with broken unique headers, the classic shape of automated spam software output.\r\n';
-        s=smtplib.SMTP('127.0.0.1',25); s.sendmail('suspect@example.net',['bob@example.test'],m); print('medium accepted' if s.noop()[0]==250 else 'medium failed'); s.quit()"
+      ansible.builtin.shell: |
+        python3 - <<'PYEOF'
+        import smtplib
+        m = (
+            'From: suspect@example.net\r\n'
+            'To: bob@example.test\r\n'
+            'Subject: molecule-rspamd-medium\r\n'
+            'Message-ID: <a@suspect>\r\n'
+            'Message-ID: <b@suspect>\r\n'
+            '\r\n'
+            'Message with broken unique headers, the classic shape of '
+            'automated spam software output.\r\n'
+        )
+        s = smtplib.SMTP('127.0.0.1', 25)
+        s.sendmail('suspect@example.net', ['bob@example.test'], m)
+        print('medium accepted' if s.noop()[0] == 250 else 'medium failed')
+        s.quit()
+        PYEOF
+      args:
+        executable: /bin/bash
       register: rspamd_medium_send
       changed_when: false
 
@@ -228,27 +259,24 @@
     # (secure_ip): remote access is where the password must be enforced.
     # Authentication is the Password header — basic auth is not supported.
     - name: Probe controller without credentials
-      ansible.builtin.shell: |
-        curl -s -o /dev/null -w '%{http_code}' --noproxy '*' "http://$(hostname -i | awk '{print $1}'):11334/stat"
-      args:
-        executable: /bin/bash
+      ansible.builtin.uri:
+        url: "http://{{ ansible_default_ipv4.address }}:11334/stat"
+        status_code: [200, 401]
       register: rspamd_controller_anon
       changed_when: false
 
     - name: Probe controller with password
-      ansible.builtin.shell: |
-        curl -s -o /dev/null -w '%{http_code}' --noproxy '*' \
-          -H 'Password: {{ rspamd_controller_password }}' \
-          "http://$(hostname -i | awk '{print $1}'):11334/stat"
-      args:
-        executable: /bin/bash
+      ansible.builtin.uri:
+        url: "http://{{ ansible_default_ipv4.address }}:11334/stat"
+        headers:
+          Password: "{{ rspamd_controller_password }}"
+        status_code: [200, 401]
       register: rspamd_controller_auth
       changed_when: false
-      no_log: true
 
     - name: Assert controller authentication works
       ansible.builtin.assert:
         that:
-          - rspamd_controller_anon.stdout == '401'
-          - rspamd_controller_auth.stdout == '200'
-        fail_msg: "Controller probes wrong: anon={{ rspamd_controller_anon.stdout }} (want 401), auth={{ rspamd_controller_auth.stdout }} (want 200)"
+          - rspamd_controller_anon.status == 401
+          - rspamd_controller_auth.status == 200
+        fail_msg: "Controller probes wrong: anon={{ rspamd_controller_anon.status }} (want 401), auth={{ rspamd_controller_auth.status }} (want 200)"

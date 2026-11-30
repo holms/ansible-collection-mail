@@ -24,6 +24,7 @@
 # edits. The plaintext itself is never written anywhere.
 - name: Checksum the controller password
   ansible.builtin.shell: |
+    set -o pipefail
     printf '%s' '{{ rspamd_controller_password }}' | openssl dgst -sha256 -r | awk '{print $1}'
   args:
     executable: /bin/bash
@@ -44,6 +45,7 @@
   when: rspamd_controller_enable | bool
 
 - name: Regenerate controller password hash when the password changed
+  changed_when: true
   ansible.builtin.shell: |
     rspamadm pw -p '{{ rspamd_controller_password }}' > /etc/rspamd/.controller-pw.hash
     chmod 600 /etc/rspamd/.controller-pw.hash

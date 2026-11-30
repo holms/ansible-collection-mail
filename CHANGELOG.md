@@ -1,5 +1,51 @@
 # Changelog
 
+## v1.2.0 — 2026-11-30
+
+### Added — `holms.mail.rspamd` (new role)
+
+- Spam filtering and DKIM signing through the milter protocol, integrated
+  with the postfix role via `postfix_dkim_signer: rspamd` — signing keys are
+  managed once by the postfix role and shared with whichever signer is
+  selected
+- Official rspamd 4.x upstream repositories (apt and rpm) — distro packages
+  are too old (Debian 12 ships 3.4) or nonexistent (nothing in EPEL or
+  Fedora). Fedora is therefore unsupported by this role; postfix and
+  dovecot keep full Fedora support
+- redis for greylisting, ratelimit and bayes storage (EPEL/CRB wired
+  transactionally on EL, same pattern as the postfix role)
+- Proxy worker in self-scan mode on localhost:11332, postfix smtpd_milters
+  wired automatically
+- DKIM signing reusing the postfix role's openssl keys, validated
+  end-to-end in molecule with dkimpy cryptographic verification
+- Configurable metric action thresholds (`rspamd_actions`): reject at 15,
+  flag at 6 by default; flagged mail carries `X-Spam: yes` and the dovecot
+  sieve rule files it into Junk
+- Controller web UI on port 11334 with convergent password handling —
+  `rspamadm pw` salts randomly, so the role persists a sha256 of the
+  vault plaintext plus the generated hash and only re-hashes when the
+  password actually changes
+- Greylisting, ratelimit (per-IP, per-sender, per-authenticated-user),
+  bayes autolearn at stock thresholds, antivirus hook for clamav when
+  present
+- Extended scan headers on all mail including host-originated: rspamd 4.x
+  ships `use = []` upstream (no routines enabled at all) and `skip_local`
+  suppresses headers for local IPs — both are configured explicitly
+
+### Fixed — `holms.mail.dovecot`
+
+- The global spam-to-Junk sieve rule is now active on dovecot 2.4 as well:
+  pigeonhole 2.4 requires named `sieve_script` blocks (validated
+  empirically) and global scripts must be pre-compiled with `sievec` since
+  the vmail user cannot write compiled binaries into the config directory
+
+### Notes
+
+- The rspamd controller's stock configuration bypasses authentication for
+  localhost (`secure_ip`); remote access requires the configured password,
+  sent as the `Password` header — HTTP basic auth is not supported by
+  rspamd
+
 ## v1.1.1 — 2026-11-30
 
 ### Fixed — `holms.mail.dovecot`

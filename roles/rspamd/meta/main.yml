@@ -12,8 +12,6 @@ galaxy_info:
     - name: Ubuntu
       versions:
         - noble
-    - name: RockyLinux
-      versions:
-        - "9"
-        - "10"
+    - name: EL
+      versions: ["9", "10"]
 dependencies: []

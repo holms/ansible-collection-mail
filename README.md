@@ -19,7 +19,7 @@ This collection is the ground-up modernization of the 2014
 |---|---|---|
 | `holms.mail.postfix` | **available** | Bulk-capable outbound MTA: submission 587/465, DKIM signing, provider lanes, TLS, bounces, DNS report |
 | `holms.mail.dovecot` | **available** | IMAP mailbox access, LMTP delivery + SMTP authentication for virtual users, one user database |
-| `holms.mail.rspamd` | planned (v1.2) | Spam/virus filtering, DKIM signing alternative, greylisting |
+| `holms.mail.rspamd` | stable | Spam filtering, DKIM signing, greylisting, ratelimits — rspamd 4.x upstream |
 | `holms.mail.roundcube` | planned (v1.3) | Webmail |
 | `holms.mail.listmonk` | planned (v1.4) | Newsletter management, campaigns, one-click unsubscribe |
 
@@ -74,12 +74,14 @@ stored as SHA512-CRYPT hashes and never logged.
 ## Roadmap
 
 The collection grows one role per release; every role is tested on Debian
-12/13, Ubuntu 24.04, Rocky Linux 9/10 and Fedora 42 before it ships.
+12/13, Ubuntu 24.04, Rocky Linux 9/10 and Fedora 42 before it ships
+(the rspamd role excludes Fedora — no upstream package exists).
 
-- **v1.2 — `holms.mail.rspamd`**: inbound spam and virus filtering in front
-  of the mailbox delivery, greylisting, rate limiting, plus the spam-to-Junk
-  Sieve rule activation. DKIM signing may move here from OpenDKIM (rspamd
-  signs and authenticates with one keyring).
+- ~~**v1.2 — `holms.mail.rspamd`**~~ — **shipped**: rspamd 4.x milter filtering,
+  greylisting, rate limiting, bayes autolearn, DKIM signing as an
+  alternative to opendkim, spam-to-Junk sieve activation including dovecot
+  2.4. rspamd supports five platforms — Fedora is excluded because no
+  upstream package exists for it.
 - **v1.3 — `holms.mail.roundcube`**: webmail speaking IMAP/SMTP to the local
   server, with the managesieve plugin for user filter rules.
 - **v1.4 — `holms.mail.listmonk`**: newsletter management — campaigns, list
@@ -146,7 +148,7 @@ See `roles/postfix/defaults/main.yml` for the full annotated list.
 | `postfix_hostname` | `ansible_facts.fqdn` | MX hostname (HELO, banner, cert) — must be 3+ labels |
 | `postfix_domain` | derived | Primary sending domain |
 | `postfix_tls_cert` | `selfsigned` | `selfsigned` / `letsencrypt` / `provided` |
-| `postfix_dkim_signer` | `opendkim` | `opendkim` / `none` (`rspamd` reserved for v1.2) |
+| `postfix_dkim_signer` | `opendkim` | `opendkim` / `rspamd` / `none` |
 | `postfix_dkim_domains` | `[postfix_domain]` | Domains to sign, each `{domain, selector}` |
 | `postfix_verify_dns` | `false` | Live-check published SPF/DKIM/DMARC/PTR and warn |
 | `postfix_provider_lanes` | gmail/outlook/yahoo/icloud | Per-provider transport tuning, fully overridable |

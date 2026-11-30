@@ -90,6 +90,7 @@
   ansible.builtin.command: sievec /var/lib/dovecot/sieve/default.sieve
   args:
     creates: /var/lib/dovecot/sieve/default.svbin
+  changed_when: true
   when:
     - dovecot_sieve | bool
     - dovecot_version is version('2.4', '>=')
@@ -97,6 +98,7 @@
 
 - name: Recompile sieve script when it changes
   ansible.builtin.command: sievec /var/lib/dovecot/sieve/default.sieve
+  changed_when: true
   when:
     - dovecot_sieve | bool
     - dovecot_version is version('2.4', '>=')
