@@ -58,7 +58,7 @@
 - name: Compute effective provider lanes
   ansible.builtin.set_fact:
     postfix_effective_lanes: >-
-      {{ postfix_effective_lanes | default({}) | combine({ 'bulk_' + item.key: item.value }) }}
+      {{ postfix_effective_lanes | default({}) | combine({'bulk_' + item.key: item.value}) }}
   loop: "{{ postfix_provider_lanes | dict2items }}"
   loop_control:
     label: "bulk_{{ item.key }}"

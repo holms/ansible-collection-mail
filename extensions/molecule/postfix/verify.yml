@@ -192,11 +192,15 @@
         --quit-after STARTTLS --timeout 10
       register: postfix_starttls_probe
       changed_when: false
+      failed_when: false
 
+    # swaks exits nonzero for the early quit even when TLS works, and openssl
+    # s_client prints version strings even when the handshake fails; the
+    # "TLS started with cipher" line only appears after real negotiation.
     - name: Assert STARTTLS negotiation succeeds
       ansible.builtin.assert:
         that:
-          - postfix_starttls_probe.stdout is search('TLS')
+          - postfix_starttls_probe.stdout is search('TLS started with cipher')
         fail_msg: "STARTTLS probe failed:\n{{ postfix_starttls_probe.stdout }}\n{{ postfix_starttls_probe.stderr }}"
 
     - name: Verify DNS report exists and contains the DKIM record

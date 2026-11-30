@@ -58,6 +58,7 @@
 
     - name: Wait for LMTP delivery to bob's Maildir
       ansible.builtin.shell: |
+        set -o pipefail
         # 2.3 delivers INBOX at the maildir root, 2.4 in a .INBOX subfolder;
         # ls exits nonzero when either glob misses, so the rc comes from test.
         f=$(ls /var/vmail/example.test/bob/mail/new/* /var/vmail/example.test/bob/mail/.INBOX/new/* 2>/dev/null | head -1)
