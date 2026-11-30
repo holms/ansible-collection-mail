@@ -157,3 +157,22 @@ scenarios across all six platforms. Merging requires the full matrix.
   executes and exits early, so `changed_when` still applies — a blanket
   `changed_when: true` breaks idempotence even though the skip "worked".
   Gate with `when:` + stat instead (a real skip).
+
+## Roundcube
+
+- **Roundcube 1.7 moved the web root to `public_html/`** — pointing nginx at
+  the installation root serves only an error page telling you to fix the
+  docroot. The installation tree itself must stay out of the docroot.
+- **`bin/initdb.sh` requires `--dir=SQL`** — the bare invocation fails with
+  "schema directory not specified". Worse, roundcube auto-creates the sqlite
+  schema lazily on first web request, so a broken initdb can go unnoticed:
+  logins work either way. Check schema creation explicitly if you depend on
+  it.
+- **Login flow probe**: GET `/` for the CSRF `_token` (cookie jar required),
+  POST `_action=login` to `/?_task=login`. Success redirects with 302;
+  failure returns 401. The successful login is a full end-to-end proof of
+  the web server, php-fpm, roundcube config and IMAP auth against dovecot.
+- **EL9 php module streams**: roundcube 1.7 requires PHP >= 8.1 but EL9's
+  default stream is 8.0 — the role enables `php:8.3` first. `dnf module
+  enable` is not idempotent on its own; check `dnf module list php
+  --enabled` before running it.
