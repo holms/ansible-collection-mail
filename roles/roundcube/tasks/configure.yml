@@ -37,15 +37,24 @@
     mode: "0640"
   notify: Restart php-fpm
 
-# Roundcube ships its schema migrations; initdb.sh creates or updates the
-# database idempotently (- it errors only when the schema is already current,
-# hence the rc tolerance pattern below).
-- name: Initialize the roundcube database
-  ansible.builtin.command: bin/initdb.sh
+# Explicit schema creation is the documented path; roundcube would lazily
+# auto-create the sqlite schema on first web request anyway, but relying on
+# that is undocumented. For sqlite the db file's existence is the guard —
+# initdb errors out when the tables already exist. Non-sqlite DSNs skip this
+# (their bootstrap is the operator's schema migration concern).
+- name: Stat the sqlite database file
+  ansible.builtin.stat:
+    path: /var/lib/roundcube/roundcube.sqlite
+  register: roundcube_db_stat
+  when: roundcube_db_dsn is match('^sqlite:')
+
+- name: Initialize the roundcube database schema
+  ansible.builtin.command: bin/initdb.sh --dir=SQL
   args:
     chdir: /opt/roundcube
   environment:
     RCMAIL_CONFIG_DIR: /opt/roundcube/config
-  register: roundcube_initdb
-  changed_when: roundcube_initdb.rc == 0
-  failed_when: roundcube_initdb.rc not in [0, 1]
+  changed_when: true
+  when:
+    - roundcube_db_dsn is match('^sqlite:')
+    - not roundcube_db_stat.stat.exists
