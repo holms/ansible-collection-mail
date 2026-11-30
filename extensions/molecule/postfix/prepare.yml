@@ -39,6 +39,12 @@
     # certbot shim: mimics successful issuance by writing a self-signed
     # certificate into the /etc/letsencrypt/live layout, so the certbot
     # integration (hooks, copies, timers) is exercised offline.
+    - name: Create certbot shim directory
+      ansible.builtin.file:
+        path: /opt/certbot-shim
+        state: directory
+        mode: "0755"
+
     - name: Install certbot shim
       ansible.builtin.copy:
         dest: /opt/certbot-shim/certbot
@@ -54,7 +60,9 @@
           dir="/etc/letsencrypt/live/$domain"
           mkdir -p "$dir"
           if [ ! -f "$dir/fullchain.pem" ]; then
-            openssl req -new -nodes -x509 -days 90 -subj "/CN=$domain"               -addext "subjectAltName=DNS:$domain"               -keyout "$dir/privkey.pem" -out "$dir/fullchain.pem" 2>/dev/null
+            openssl req -new -nodes -x509 -days 90 \
+              -subj "/CN=$domain" -addext "subjectAltName=DNS:$domain" \
+              -keyout "$dir/privkey.pem" -out "$dir/fullchain.pem" 2>/dev/null
           fi
           echo "Congratulations! Simulated certificate for $domain"
           exit 0

@@ -48,7 +48,7 @@
         fail_msg: "master.cf is wrong:\n{{ postfix_mastercf.content | b64decode }}"
 
     - name: Verify transport map resolves gmail to the bulk lane
-      ansible.builtin.command: postmap -q gmail.com hash:/etc/postfix/transport
+      ansible.builtin.command: postmap -q gmail.com {{ 'lmdb' if ansible_facts['os_family'] == 'RedHat' else 'hash' }}:/etc/postfix/transport
       register: postfix_transport_lookup
       changed_when: false
 

@@ -79,10 +79,10 @@ non_smtpd_milters = inet:127.0.0.1:8891
 # Transport maps
 # ---------------------------------------------------------------------------
 {% if postfix_provider_throttling | bool or postfix_effective_lanes | length > 0 %}
-transport_maps = hash:/etc/postfix/transport
+transport_maps = {{ postfix_db_type }}:/etc/postfix/transport
 {% endif %}
 {% if postfix_sender_transports | length > 0 %}
-sender_dependent_default_transport_maps = hash:/etc/postfix/sender_transport
+sender_dependent_default_transport_maps = {{ postfix_db_type }}:/etc/postfix/sender_transport
 {% endif %}
 
 # ---------------------------------------------------------------------------
@@ -109,13 +109,13 @@ smtp_{{ ip.name }}_destination_concurrency_limit = {{ postfix_ip_transport_concu
 {% if postfix_bounce_domain | length > 0 %}
 virtual_mailbox_domains = {{ postfix_bounce_domain }}
 virtual_mailbox_base = /var/vmail
-virtual_mailbox_maps = hash:/etc/postfix/virtual_mailbox
+virtual_mailbox_maps = {{ postfix_db_type }}:/etc/postfix/virtual_mailbox
 virtual_uid_maps = static:{{ postfix_vmail_uid }}
 virtual_gid_maps = static:{{ postfix_vmail_gid }}
 virtual_minimum_uid = 100
 {% endif %}
 {% if postfix_virtual_aliases | length > 0 %}
-virtual_alias_maps = hash:/etc/postfix/virtual_aliases
+virtual_alias_maps = {{ postfix_db_type }}:/etc/postfix/virtual_aliases
 {% endif %}
 
 {% for key, value in postfix_maincf_extra.items() %}

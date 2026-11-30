@@ -9,7 +9,9 @@ postfix_debian_packages: >-
      + (['opendkim', 'opendkim-tools'] if postfix_dkim_signer == 'opendkim' else [])
      + (['certbot'] if postfix_tls_cert == 'letsencrypt' else []) }}
 
+postfix_db_type: "{{ 'lmdb' if ansible_facts['os_family'] == 'RedHat' else 'hash' }}"
+
 postfix_redhat_packages: >-
-  {{ ['postfix', 'bind-utils', 'openssl', 'ca-certificates']
+  {{ ['postfix', 'bind-utils', 'openssl', 'ca-certificates', 'postfix-lmdb']
      + (['opendkim'] if postfix_dkim_signer == 'opendkim' else [])
      + (['certbot'] if postfix_tls_cert == 'letsencrypt' else []) }}

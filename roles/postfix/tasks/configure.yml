@@ -71,7 +71,7 @@
 # postmap only needs to run when the source file actually changed; this
 # keeps the role idempotent instead of rewriting the .db on every run.
 - name: Compile transport map
-  ansible.builtin.command: postmap /etc/postfix/transport
+  ansible.builtin.command: postmap {{ postfix_db_type }}:/etc/postfix/transport
   changed_when: false
   when:
     - postfix_effective_lanes | length > 0
@@ -92,7 +92,7 @@
 # postmap only needs to run when the source file actually changed; this
 # keeps the role idempotent instead of rewriting the .db on every run.
 - name: Compile sender transport map
-  ansible.builtin.command: postmap /etc/postfix/sender_transport
+  ansible.builtin.command: postmap {{ postfix_db_type }}:/etc/postfix/sender_transport
   changed_when: false
   when:
     - postfix_sender_transports | length > 0
@@ -113,7 +113,7 @@
 # postmap only needs to run when the source file actually changed; this
 # keeps the role idempotent instead of rewriting the .db on every run.
 - name: Compile virtual mailbox map
-  ansible.builtin.command: postmap /etc/postfix/virtual_mailbox
+  ansible.builtin.command: postmap {{ postfix_db_type }}:/etc/postfix/virtual_mailbox
   changed_when: false
   when:
     - postfix_bounce_domain | length > 0
@@ -134,7 +134,7 @@
 # postmap only needs to run when the source file actually changed; this
 # keeps the role idempotent instead of rewriting the .db on every run.
 - name: Compile virtual alias map
-  ansible.builtin.command: postmap /etc/postfix/virtual_aliases
+  ansible.builtin.command: postmap {{ postfix_db_type }}:/etc/postfix/virtual_aliases
   changed_when: false
   when:
     - postfix_virtual_aliases | length > 0
