@@ -1,0 +1,4 @@
+# Managed by Ansible (holms.mail.dovecot). Manual changes will be overwritten.
+{% for h in dovecot_password_hashes.results %}
+{{ h.item.name }}:{SHA512-CRYPT}{{ h.stdout }}
+{% endfor %}

@@ -1,0 +1,29 @@
+---
+# Mailbox users. name is the full email address; passwords come from Ansible
+# Vault in plaintext and are stored as SHA512-CRYPT hashes (never logged).
+dovecot_users: []
+#   - name: user@example.com
+#     password: "{{ vault_user_password }}"
+
+# TLS certificate. Defaults reuse the postfix role's unified certificate
+# directory; override for standalone use.
+dovecot_tls_cert_file: "/etc/postfix/tls/{{ postfix_hostname | default(ansible_facts.fqdn) }}/fullchain.pem"
+dovecot_tls_key_file: "/etc/postfix/tls/{{ postfix_hostname | default(ansible_facts.fqdn) }}/privkey.pem"
+
+# Listeners. IMAPS is always on; plain IMAP with STARTTLS is optional.
+dovecot_imap_starttls: false
+dovecot_pop3: false
+
+# Sieve server-side filtering with a default rule filing spam into Junk.
+dovecot_sieve: true
+
+# Create the SASL socket postfix uses for submission authentication and the
+# LMTP socket postfix delivers mailboxes through. Disable only for a
+# standalone IMAP server.
+dovecot_postfix_integration: true
+
+# Mailbox layout under /var/vmail/<domain>/<localpart>, owned by vmail.
+dovecot_mailbox_base: /var/vmail
+
+# Junk folder name used by the default sieve rule.
+dovecot_junk_folder: Junk

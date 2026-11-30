@@ -1,5 +1,44 @@
 # Changelog
 
+## v1.1.0 — 2026-11-30
+
+### Added — `holms.mail.dovecot` (new role)
+
+- IMAP mailbox server with virtual users only — no Linux accounts; passwords
+  stored as SHA512-CRYPT hashes computed on the target (no controller-side
+  passlib dependency), never logged
+- IMAPS on 993 with mandatory TLS 1.2+; plain IMAP/STARTTLS optional, off by
+  default; POP3 off by default
+- LMTP delivery into Maildir under `/var/vmail/<domain>/<user>` — enable with
+  `postfix_dovecot_lmtp: true` in the postfix role, which then validates
+  recipients from the same user database
+- SASL socket for postfix submission authentication: the same credentials
+  work for IMAP and SMTP on 587/465
+- Sieve server-side filtering with a default spam-to-Junk rule, ready for
+  the rspamd role; managesieve for user scripts
+- Drafts/Junk/Sent/Trash auto-created on first login
+- Dovecot 2.3 (Debian 12, Ubuntu 24.04, EL 9/10) and 2.4 (Debian 13)
+  supported — the 2.4 configuration language restructure (named passdb
+  sections, mail_driver/mail_path, protocol blocks, sieve_script storage) is
+  branched automatically. On 2.4 the Debian username-domain stripping for
+  LMTP is overridden; the global default sieve script is currently active on
+  2.3 only (pigeonhole 2.4.1 storage regression)
+
+### Fixed — `holms.mail.postfix`
+
+- `smtpd_tls_protocols`/`smtp_tls_protocols` used the `>=TLSv1.2` syntax,
+  which requires Postfix 3.6. EL9 ships Postfix 3.5, where the invalid value
+  silently disabled TLS on submission entirely (`Invalid TLS protocol list`)
+  — switched to the exclusion-list syntax valid on all supported versions
+- The self-signed private key was left readable only by root; it is now
+  `root:postfix 0640` like provided certificates
+- `master.cf` was missing the `postlogd` service, breaking direct file
+  logging; the TLS session cache type now follows the platform map type
+  (lmdb on EL) instead of hardcoded btree
+- Molecule coverage on all six platforms with real behavior tests: SASL auth
+  over submission, plaintext-auth refusal, LMTP delivery, IMAP login with
+  good and bad passwords
+
 ## v1.0.0 — 2026-11-30
 
 Complete rewrite of the 2014/2019 `ansible-postfix` role as the Ansible

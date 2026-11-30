@@ -1,3 +1,13 @@
 # Managed by Ansible (holms.mail.postfix). postmap after editing.
+{% if postfix_dovecot_lmtp | bool %}
+# Recipient validation only: keys must exist, values are unused with LMTP.
+{% for u in dovecot_users %}
+{{ u.name }} ok
+{% endfor %}
+{% if postfix_bounce_domain | length > 0 %}
+bounces@{{ postfix_bounce_domain }} ok
+{% endif %}
+{% else %}
 # Trailing slash means Maildir delivery by the postfix virtual agent.
 bounces@{{ postfix_bounce_domain }} {{ postfix_bounce_domain }}/bounces/
+{% endif %}

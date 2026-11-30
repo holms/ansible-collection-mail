@@ -1,0 +1,24 @@
+# Managed by Ansible (holms.mail.dovecot). Manual changes will be overwritten.
+{% if dovecot_version is version('2.4', '>=') %}
+passdb passwd-file {
+  default_password_scheme = SHA512-CRYPT
+  auth_username_format = %{user}
+  passwd_file_path = /etc/dovecot/users
+}
+userdb static {
+  fields {
+    uid = vmail
+    gid = vmail
+    home = {{ dovecot_mailbox_base }}/%{user | domain}/%{user | username}
+  }
+}
+{% else %}
+passdb {
+  driver = passwd-file
+  args = scheme=SHA512-CRYPT username_format=%u /etc/dovecot/users
+}
+userdb {
+  driver = static
+  args = uid=vmail gid=vmail home={{ dovecot_mailbox_base }}/%d/%n
+}
+{% endif %}

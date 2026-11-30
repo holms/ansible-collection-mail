@@ -1,0 +1,34 @@
+---
+- name: Assert users are well-formed
+  ansible.builtin.assert:
+    that:
+      - item.name is match('^[^@]+@[^@]+\.[^@]+$')
+      - item.password is defined
+      - item.password | length >= 8
+    fail_msg: >-
+      dovecot_users entries need a full email address as name and a password
+      of at least 8 characters: {{ item }}
+  loop: "{{ dovecot_users }}"
+  loop_control:
+    label: "{{ item.name | default('UNNAMED') }}"
+  no_log: true
+
+- name: Assert TLS files exist
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ dovecot_tls_cert_file }}"
+    - "{{ dovecot_tls_key_file }}"
+  loop_control:
+    label: "{{ item }}"
+  register: dovecot_tls_stats
+
+- name: Fail when TLS material is missing
+  ansible.builtin.fail:
+    msg: >-
+      {{ item.item }} does not exist. Apply holms.mail.postfix first or point
+      dovecot_tls_cert_file/dovecot_tls_key_file at valid certificate files.
+  loop: "{{ dovecot_tls_stats.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: not item.stat.exists

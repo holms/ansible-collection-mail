@@ -1,0 +1,29 @@
+---
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Install packages on the Debian family
+  ansible.builtin.apt:
+    name: "{{ dovecot_debian_packages }}"
+    state: present
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Install packages on the Enterprise Linux family
+  ansible.builtin.dnf:
+    name: "{{ dovecot_redhat_packages }}"
+    state: present
+  when: ansible_facts['os_family'] == 'RedHat'
+
+# 2.3 and 2.4 use incompatible setting names for TLS and cleartext auth;
+# the templates branch on this fact.
+- name: Detect Dovecot version
+  ansible.builtin.command: dovecot --version
+  register: dovecot_version_output
+  changed_when: false
+
+- name: Compute Dovecot version fact
+  ansible.builtin.set_fact:
+    dovecot_version: "{{ dovecot_version_output.stdout.split()[0] }}"

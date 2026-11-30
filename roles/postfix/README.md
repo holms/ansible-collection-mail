@@ -53,6 +53,7 @@ See `defaults/main.yml` for the full annotated list.
 | `postfix_provider_lanes` | gmail/outlook/yahoo/icloud | Per-provider transport tuning |
 | `postfix_sending_ips` | `[]` | Extra IPs for multi-IP sending |
 | `postfix_bounce_domain` | `postfix_domain` | Domain receiving VERP bounces |
+| `postfix_dovecot_lmtp` | `false` | Deliver virtual mailboxes through Dovecot LMTP (apply `holms.mail.dovecot`); recipients validated from `dovecot_users` |
 | `postfix_certbot_email` | — | Required for `letsencrypt` |
 
 ## Platforms

@@ -1,0 +1,9 @@
+---
+dovecot_debian_packages: >-
+  {{ ['dovecot-imapd', 'dovecot-lmtpd']
+     + (['dovecot-sieve', 'dovecot-managesieved'] if dovecot_sieve | bool else [])
+     + (['dovecot-pop3d'] if dovecot_pop3 | bool else []) }}
+
+dovecot_redhat_packages: >-
+  {{ ['dovecot']
+     + (['dovecot-pigeonhole'] if dovecot_sieve | bool else []) }}

@@ -1,0 +1,7 @@
+# Managed by Ansible (holms.mail.dovecot).
+# Default rule: anything marked as spam by rspamd goes to Junk.
+require "fileinto";
+if header :is "X-Spam" "Yes" {
+  fileinto "{{ dovecot_junk_folder }}";
+  stop;
+}

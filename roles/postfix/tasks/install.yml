@@ -64,6 +64,15 @@
     label: "bulk_{{ item.key }}"
   when: postfix_provider_throttling | bool
 
+# Mailbox domains accepted for local delivery: the domains of all dovecot
+# users plus the bounce domain.
+- name: Compute effective mailbox domains
+  ansible.builtin.set_fact:
+    postfix_effective_mailbox_domains: >-
+      {{ (dovecot_users | default([]) | map(attribute='name') | map('regex_replace', '^[^@]+@(.+)$', '\1') | unique | list)
+         + ([postfix_bounce_domain] if postfix_bounce_domain | length > 0 else []) }}
+  when: postfix_dovecot_lmtp | bool
+
 - name: Default lanes to empty when throttling is disabled
   ansible.builtin.set_fact:
     postfix_effective_lanes: {}

@@ -17,7 +17,7 @@ This collection is the ground-up modernization of the 2014
 | Role | Status | Purpose |
 |---|---|---|
 | `holms.mail.postfix` | **available** | Bulk-capable outbound MTA: submission 587/465, DKIM signing, provider lanes, TLS, bounces, DNS report |
-| `holms.mail.dovecot` | planned (v1.1) | IMAP mailbox access + SMTP authentication for virtual users |
+| `holms.mail.dovecot` | **available** | IMAP mailbox access, LMTP delivery + SMTP authentication for virtual users, one user database |
 | `holms.mail.rspamd` | planned (v1.2) | Spam/virus filtering, DKIM signing alternative, greylisting |
 | `holms.mail.roundcube` | planned (v1.3) | Webmail |
 | `holms.mail.listmonk` | planned (v1.4) | Newsletter management, campaigns, one-click unsubscribe |

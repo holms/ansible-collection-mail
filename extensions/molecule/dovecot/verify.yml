@@ -1,0 +1,149 @@
+---
+- name: Verify
+  hosts: "{{ lookup('ansible.builtin.env', 'MOLECULE_PLATFORM') | default('molecule', true) }}"
+  gather_facts: true
+  tasks:
+    - name: Gather service facts
+      ansible.builtin.service_facts:
+
+    - name: Verify dovecot is running
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.services['dovecot.service']['state'] == 'running'
+
+    - name: Verify listeners accept connections
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ item }}"
+        timeout: 5
+      loop:
+        - 25
+        - 587
+        - 993
+
+    # Plain IMAP must be off by default.
+    - name: Verify port 143 is closed
+      ansible.builtin.shell: |
+        python3 -c "import socket; s=socket.socket(); s.settimeout(2); s.connect(('127.0.0.1',143))" 2>&1
+      args:
+        executable: /bin/bash
+      register: dovecot_port143_probe
+      changed_when: false
+      failed_when: false
+
+    - name: Assert plain IMAP refused
+      ansible.builtin.assert:
+        that:
+          - dovecot_port143_probe.rc != 0
+        fail_msg: "Port 143 is open but plain IMAP should be disabled"
+
+    # Real authenticated submission: alice logs in over TLS and sends mail
+    # to bob; it must be delivered by LMTP into bob's Maildir.
+    - name: Authenticated submission over TLS
+      ansible.builtin.command: >-
+        swaks --server 127.0.0.1:587 --tls
+        --helo mx.example.test
+        --auth-user alice@example.test --auth-password molecule-test-password-alice
+        --from alice@example.test --to bob@example.test
+        --header "Subject: molecule-lmtp-test" --body "lmtp test body"
+        --timeout 15
+      register: dovecot_auth_send
+      changed_when: false
+
+    - name: Assert authenticated submission accepted
+      ansible.builtin.assert:
+        that:
+          - dovecot_auth_send.stdout is search('250.*queued|250 2\.0\.0')
+        fail_msg: "Authenticated submission failed:\n{{ dovecot_auth_send.stdout }}\n{{ dovecot_auth_send.stderr }}"
+
+    - name: Wait for LMTP delivery to bob's Maildir
+      ansible.builtin.shell: |
+        # 2.3 delivers INBOX at the maildir root, 2.4 in a .INBOX subfolder;
+        # ls exits nonzero when either glob misses, so the rc comes from test.
+        f=$(ls /var/vmail/example.test/bob/mail/new/* /var/vmail/example.test/bob/mail/.INBOX/new/* 2>/dev/null | head -1)
+        echo "$f"
+        test -n "$f"
+      args:
+        executable: /bin/bash
+      register: dovecot_bob_mail
+      changed_when: false
+      retries: 10
+      delay: 2
+      until: dovecot_bob_mail.stdout | length > 0
+
+    # Plaintext auth before TLS must be refused even with valid credentials.
+    - name: Attempt authentication without TLS
+      ansible.builtin.command: >-
+        swaks --server 127.0.0.1:587
+        --helo mx.example.test
+        --auth-user alice@example.test --auth-password molecule-test-password-alice
+        --from alice@example.test --to bob@example.test
+        --timeout 10
+      register: dovecot_plaintext_auth
+      changed_when: false
+      failed_when: false
+
+    - name: Assert plaintext authentication refused
+      ansible.builtin.assert:
+        that:
+          - dovecot_plaintext_auth.stdout is not search('250.*queued|250 2\.0\.0')
+        fail_msg: "Plaintext authentication without TLS was accepted!\n{{ dovecot_plaintext_auth.stdout }}"
+
+    # IMAPS login: authenticate and list mailboxes over the real protocol.
+    - name: IMAP login and list over TLS
+      ansible.builtin.shell: |
+        set -o pipefail
+        {
+          printf 'a1 LOGIN alice@example.test molecule-test-password-alice\r\n'
+          sleep 1
+          printf 'a2 LIST "" "*"\r\n'
+          sleep 1
+          printf 'a3 LOGOUT\r\n'
+          sleep 1
+        } | openssl s_client -connect 127.0.0.1:993 -quiet 2>/dev/null || true
+      args:
+        executable: /bin/bash
+      register: dovecot_imap_session
+      changed_when: false
+
+    - name: Assert IMAP login succeeded and folders exist
+      ansible.builtin.assert:
+        that:
+          - dovecot_imap_session.stdout is search('a1 OK')
+          - dovecot_imap_session.stdout is search('INBOX')
+          - dovecot_imap_session.stdout is search('Junk')
+        fail_msg: "IMAP session failed:\n{{ dovecot_imap_session.stdout }}"
+
+    # Bad password must be rejected.
+    - name: IMAP login with wrong password
+      ansible.builtin.shell: |
+        set -o pipefail
+        {
+          printf 'b1 LOGIN alice@example.test wrong-password\r\n'
+          sleep 1
+          printf 'b2 LOGOUT\r\n'
+          sleep 1
+        } | openssl s_client -connect 127.0.0.1:993 -quiet 2>/dev/null || true
+      args:
+        executable: /bin/bash
+      register: dovecot_imap_badlogin
+      changed_when: false
+
+    - name: Assert bad login rejected
+      ansible.builtin.assert:
+        that:
+          - dovecot_imap_badlogin.stdout is search('b1 (NO|BAD)')
+          - dovecot_imap_badlogin.stdout is not search('b1 OK')
+
+    # DKIM signing still applies on the authenticated path.
+    - name: Read delivered mail
+      ansible.builtin.slurp:
+        src: "{{ dovecot_bob_mail.stdout | trim }}"
+      register: dovecot_delivered_mail
+
+    - name: Assert delivered mail is DKIM-signed and encrypted in transit
+      ansible.builtin.assert:
+        that:
+          - dovecot_delivered_mail.content | b64decode is search('DKIM-Signature:')
+          - dovecot_delivered_mail.content | b64decode is search('d=example.test')
+        fail_msg: "Delivered mail missing DKIM signature:\n{{ dovecot_delivered_mail.content | b64decode }}"

@@ -1,0 +1,98 @@
+---
+- name: Create vmail user for virtual mailboxes
+  ansible.builtin.user:
+    name: vmail
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+    comment: "Virtual mailboxes"
+
+- name: Create mailbox storage root
+  ansible.builtin.file:
+    path: "{{ dovecot_mailbox_base }}"
+    state: directory
+    owner: vmail
+    group: vmail
+    mode: "0755"
+
+# System users must not authenticate for mail: replace the default
+# auth-system include with the passwd-file database of virtual users.
+- name: Disable system-user authentication
+  ansible.builtin.lineinfile:
+    path: /etc/dovecot/conf.d/10-auth.conf
+    regexp: '^!include auth-system\.conf\.ext'
+    line: '!include auth-passwdfile.conf.ext'
+    backrefs: false
+  notify: Restart dovecot
+
+- name: Deploy passwd-file auth configuration
+  ansible.builtin.template:
+    src: auth-passwdfile.conf.ext.j2
+    dest: /etc/dovecot/conf.d/auth-passwdfile.conf.ext
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart dovecot
+
+- name: Deploy main drop-in configuration
+  ansible.builtin.template:
+    src: 99-holms-mail.conf.j2
+    dest: /etc/dovecot/conf.d/99-holms-mail.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart dovecot
+
+# Passwords are hashed on the target with openssl (present everywhere) using
+# a deterministic per-user salt, so the file content is stable across runs.
+# Controller-side hashing would require passlib, which is broken on modern
+# Python.
+- name: Hash mailbox passwords
+  ansible.builtin.command: >-
+    openssl passwd -6 -salt {{ (item.name | hash('sha256'))[:16] }} {{ item.password }}
+  loop: "{{ dovecot_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: dovecot_password_hashes
+  changed_when: false
+  no_log: true
+
+- name: Write virtual user database
+  ansible.builtin.template:
+    src: users.j2
+    dest: /etc/dovecot/users
+    owner: root
+    group: dovecot
+    mode: "0640"
+  notify: Restart dovecot
+  no_log: true
+
+- name: Create sieve script directory
+  ansible.builtin.file:
+    path: /var/lib/dovecot/sieve
+    state: directory
+    owner: vmail
+    group: vmail
+    mode: "0755"
+  when: dovecot_sieve | bool
+
+- name: Deploy default sieve script
+  ansible.builtin.template:
+    src: default.sieve.j2
+    dest: /var/lib/dovecot/sieve/default.sieve
+    owner: vmail
+    group: vmail
+    mode: "0644"
+  register: dovecot_default_sieve
+  when: dovecot_sieve | bool
+
+- name: Compile default sieve script
+  ansible.builtin.command: sievec /var/lib/dovecot/sieve/default.sieve
+  changed_when: false
+  when:
+    - dovecot_sieve | bool
+    - dovecot_default_sieve is changed
+
+- name: Validate dovecot configuration
+  ansible.builtin.command: doveconf -n
+  changed_when: false

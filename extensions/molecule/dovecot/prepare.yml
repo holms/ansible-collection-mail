@@ -1,0 +1,73 @@
+---
+# Collection development trick: the scenario exercises the working tree as
+# holms.mail, so link the repository into the Ansible collection path.
+- name: Link collection into the Ansible collection path
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Create collection namespace directory
+      ansible.builtin.file:
+        path: "{{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/.collections/ansible_collections/holms"
+        state: directory
+        mode: "0755"
+
+    - name: Symlink the working tree as holms.mail
+      ansible.builtin.file:
+        src: "{{ lookup('ansible.builtin.env', 'MOLECULE_PROJECT_DIRECTORY') }}"
+        dest: "{{ lookup('ansible.builtin.env', 'MOLECULE_SCENARIO_DIRECTORY') }}/.collections/ansible_collections/holms/mail"
+        state: link
+        force: true
+
+- name: Prepare
+  hosts: "{{ lookup('ansible.builtin.env', 'MOLECULE_PLATFORM') | default('molecule', true) }}"
+  gather_facts: true
+  tasks:
+    - name: Install swaks on the Debian family
+      ansible.builtin.apt:
+        name: swaks
+        state: present
+        update_cache: true
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Install swaks on the Enterprise Linux family
+      ansible.builtin.dnf:
+        name: swaks
+        state: present
+        enablerepo: "{{ omit if ansible_facts['distribution'] == 'Fedora' else 'epel' }}"
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    # certbot shim: mimics successful issuance by writing a self-signed
+    # certificate into the /etc/letsencrypt/live layout, so the certbot
+    # integration (hooks, copies, timers) is exercised offline.
+    - name: Create certbot shim directory
+      ansible.builtin.file:
+        path: /opt/certbot-shim
+        state: directory
+        mode: "0755"
+
+    - name: Install certbot shim
+      ansible.builtin.copy:
+        dest: /opt/certbot-shim/certbot
+        mode: "0755"
+        content: |
+          #!/bin/bash
+          domain=""
+          while [ $# -gt 0 ]; do
+            if [ "$1" = "-d" ]; then domain="$2"; shift 2; continue; fi
+            shift
+          done
+          [ -z "$domain" ] && echo "no domain" >&2 && exit 1
+          dir="/etc/letsencrypt/live/$domain"
+          mkdir -p "$dir"
+          if [ ! -f "$dir/fullchain.pem" ]; then
+            openssl req -new -nodes -x509 -days 90 \
+              -subj "/CN=$domain" -addext "subjectAltName=DNS:$domain" \
+              -keyout "$dir/privkey.pem" -out "$dir/fullchain.pem" 2>/dev/null
+          fi
+          echo "Congratulations! Simulated certificate for $domain"
+          exit 0
+
+    - name: Install dkimpy for signature verification
+      ansible.builtin.shell: |
+        python3 -m pip install dkimpy 2>/dev/null || python3 -m pip install --break-system-packages dkimpy
+      changed_when: false

@@ -1,0 +1,15 @@
+---
+- name: Validate input
+  ansible.builtin.include_tasks: validate.yml
+
+- name: Install Dovecot
+  ansible.builtin.include_tasks: install.yml
+
+- name: Configure Dovecot
+  ansible.builtin.include_tasks: configure.yml
+
+- name: Enable and start Dovecot
+  ansible.builtin.service:
+    name: dovecot
+    state: started
+    enabled: true

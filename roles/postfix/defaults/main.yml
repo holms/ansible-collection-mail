@@ -156,3 +156,8 @@ postfix_manage_firewall: true
 # Escape hatches -----------------------------------------------------------------
 postfix_maincf_extra: {}
 postfix_mastercf_extra_services: []
+
+# Deliver virtual mailboxes through Dovecot LMTP instead of the postfix
+# virtual agent. Enable when holms.mail.dovecot is applied to the host;
+# recipient validation is then generated from dovecot_users.
+postfix_dovecot_lmtp: false

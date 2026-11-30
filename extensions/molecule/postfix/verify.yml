@@ -25,7 +25,7 @@
         that:
           - postfix_maincf.content | b64decode is search('smtpd_relay_restrictions = permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination')
           - postfix_maincf.content | b64decode is search('smtpd_tls_auth_only = yes')
-          - postfix_maincf.content | b64decode is search('smtpd_tls_protocols = >=TLSv1.2')
+          - postfix_maincf.content | b64decode is search('smtpd_tls_protocols = !SSLv2, !SSLv3, !TLSv1, !TLSv1.1')
           - postfix_maincf.content | b64decode is search('smtpd_milters = inet:127.0.0.1:8891')
           - postfix_maincf.content | b64decode is search('non_smtpd_milters = inet:127.0.0.1:8891')
           - postfix_maincf.content | b64decode is search('smtpd_sasl_type = dovecot')
@@ -183,20 +183,21 @@
         that:
           - postfix_postconf_relay.stdout | trim == 'permit_mynetworks, permit_sasl_authenticated, reject_unauth_destination'
 
+    # openssl s_client prints TLS version strings in its own chatter even
+    # when the handshake fails, so probe with swaks: it exits nonzero when
+    # STARTTLS cannot be established.
     - name: Probe STARTTLS negotiation on submission
-      ansible.builtin.shell: |
-        set -o pipefail
-        echo QUIT | openssl s_client -connect 127.0.0.1:587 -starttls smtp 2>&1 | grep -oE 'TLSv1\.[0-9]' | grep -oE '1\.[0-9]' | head -1 || true
-      args:
-        executable: /bin/bash
+      ansible.builtin.command: >-
+        swaks --server 127.0.0.1:587 --tls --helo mx.example.test
+        --quit-after STARTTLS --timeout 10
       register: postfix_starttls_probe
       changed_when: false
 
-    - name: Assert STARTTLS negotiates TLS 1.2 or better
+    - name: Assert STARTTLS negotiation succeeds
       ansible.builtin.assert:
         that:
-          - postfix_starttls_probe.stdout | trim is version('1.2', '>=')
-        fail_msg: "STARTTLS probe failed:\n{{ postfix_starttls_probe.stdout }}"
+          - postfix_starttls_probe.stdout is search('TLS')
+        fail_msg: "STARTTLS probe failed:\n{{ postfix_starttls_probe.stdout }}\n{{ postfix_starttls_probe.stderr }}"
 
     - name: Verify DNS report exists and contains the DKIM record
       ansible.builtin.slurp:

@@ -1,4 +1,6 @@
 .ansible/
-extensions/molecule/postfix/.collections/
+extensions/molecule/*/.collections/
 *.tar.gz
 __pycache__/
+extensions/molecule/*/mail-dns/
+extensions/molecule/inventory/

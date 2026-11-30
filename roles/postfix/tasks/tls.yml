@@ -23,6 +23,15 @@
   when: postfix_tls_cert == 'selfsigned'
   notify: Reload postfix
 
+# openssl writes the key readable only by root; postfix daemons need it.
+- name: Set self-signed key permissions
+  ansible.builtin.file:
+    path: "/etc/postfix/tls/{{ postfix_hostname }}/privkey.pem"
+    owner: root
+    group: postfix
+    mode: "0640"
+  when: postfix_tls_cert == 'selfsigned'
+
 # --- provided ---------------------------------------------------------------
 - name: Copy provided certificate
   ansible.builtin.copy:

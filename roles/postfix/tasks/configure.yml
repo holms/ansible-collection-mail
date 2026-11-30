@@ -6,19 +6,25 @@
     shell: /usr/sbin/nologin
     create_home: false
     comment: "Virtual mailboxes"
-  when: postfix_bounce_domain | length > 0
+  when:
+    - postfix_bounce_domain | length > 0
+    - not postfix_dovecot_lmtp | bool
 
 - name: Read vmail uid and gid
   ansible.builtin.getent:
     database: passwd
     key: vmail
-  when: postfix_bounce_domain | length > 0
+  when:
+    - postfix_bounce_domain | length > 0
+    - not postfix_dovecot_lmtp | bool
 
 - name: Compute vmail ids
   ansible.builtin.set_fact:
     postfix_vmail_uid: "{{ ansible_facts.getent_passwd.vmail[1] }}"
     postfix_vmail_gid: "{{ ansible_facts.getent_passwd.vmail[2] }}"
-  when: postfix_bounce_domain | length > 0
+  when:
+    - postfix_bounce_domain | length > 0
+    - not postfix_dovecot_lmtp | bool
 
 - name: Create virtual mail storage
   ansible.builtin.file:
@@ -27,7 +33,9 @@
     owner: "{{ postfix_vmail_uid }}"
     group: "{{ postfix_vmail_gid }}"
     mode: "0750"
-  when: postfix_bounce_domain | length > 0
+  when:
+    - postfix_bounce_domain | length > 0
+    - not postfix_dovecot_lmtp | bool
 
 - name: Deploy main.cf
   ansible.builtin.template:
@@ -106,7 +114,7 @@
     owner: root
     group: root
     mode: "0644"
-  when: postfix_bounce_domain | length > 0
+  when: postfix_bounce_domain | length > 0 or postfix_dovecot_lmtp | bool
   register: postfix_virtual_mailbox_template
   notify: Reload postfix
 
@@ -116,7 +124,7 @@
   ansible.builtin.command: postmap {{ postfix_db_type }}:/etc/postfix/virtual_mailbox
   changed_when: false
   when:
-    - postfix_bounce_domain | length > 0
+    - postfix_bounce_domain | length > 0 or postfix_dovecot_lmtp | bool
     - postfix_virtual_mailbox_template is changed
   notify: Reload postfix
 

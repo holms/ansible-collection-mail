@@ -43,15 +43,15 @@ smtpd_tls_security_level = may
 smtpd_tls_auth_only = yes
 smtpd_tls_cert_file = {{ postfix_effective_cert_file }}
 smtpd_tls_key_file = {{ postfix_effective_key_file }}
-smtpd_tls_protocols = >=TLSv1.2
-smtpd_tls_mandatory_protocols = >=TLSv1.2
-smtpd_tls_session_cache_database = btree:/var/lib/postfix/smtpd_scache
+smtpd_tls_protocols = !SSLv2, !SSLv3, !TLSv1, !TLSv1.1
+smtpd_tls_mandatory_protocols = !SSLv2, !SSLv3, !TLSv1, !TLSv1.1
+smtpd_tls_session_cache_database = {{ postfix_db_type }}:/var/lib/postfix/smtpd_scache
 smtpd_tls_session_cache_timeout = 3600s
 tls_preempt_cipherlist = yes
 
 # Outbound: encrypt when the remote side offers it.
 smtp_tls_security_level = may
-smtp_tls_protocols = >=TLSv1.2
+smtp_tls_protocols = !SSLv2, !SSLv3, !TLSv1, !TLSv1.1
 smtp_tls_loglevel = 1
 
 # ---------------------------------------------------------------------------
@@ -106,7 +106,11 @@ smtp_{{ ip.name }}_destination_concurrency_limit = {{ postfix_ip_transport_concu
 # ---------------------------------------------------------------------------
 # Virtual domains: bounce mailboxes and aliases
 # ---------------------------------------------------------------------------
-{% if postfix_bounce_domain | length > 0 %}
+{% if postfix_dovecot_lmtp | bool %}
+virtual_mailbox_domains = {{ postfix_effective_mailbox_domains | join(' ') }}
+virtual_transport = lmtp:unix:private/dovecot-lmtp
+virtual_mailbox_maps = {{ postfix_db_type }}:/etc/postfix/virtual_mailbox
+{% elif postfix_bounce_domain | length > 0 %}
 virtual_mailbox_domains = {{ postfix_bounce_domain }}
 virtual_mailbox_base = /var/vmail
 virtual_mailbox_maps = {{ postfix_db_type }}:/etc/postfix/virtual_mailbox

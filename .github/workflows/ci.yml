@@ -39,6 +39,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        scenario:
+          - postfix
+          - dovecot
         platform:
           - molecule-debian12
           - molecule-debian13
@@ -70,7 +73,7 @@ jobs:
           ansible-galaxy collection install containers.podman ansible.posix
 
       - name: Run Molecule
-        run: molecule test --scenario-name postfix
+        run: molecule test --scenario-name ${{ matrix.scenario }}
         env:
           MOLECULE_PLATFORM: ${{ matrix.platform }}
 

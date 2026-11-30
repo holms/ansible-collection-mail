@@ -1,0 +1,19 @@
+---
+galaxy_info:
+  role_name: dovecot
+  namespace: holms
+  author: Roman Gorodeckij
+  description: Dovecot IMAP mailbox server with virtual users, LMTP delivery and postfix SASL integration
+  license: MIT
+  min_ansible_version: "2.16"
+  platforms:
+    - name: EL
+      versions: ["9", "10"]
+    - name: Ubuntu
+      versions: [noble]
+    - name: Debian
+      versions: [bookworm, trixie]
+    - name: Fedora
+      versions: ["42"]
+  galaxy_tags: [mail, dovecot, imap, smtp]
+dependencies: []
