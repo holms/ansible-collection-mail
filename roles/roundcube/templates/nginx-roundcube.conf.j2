@@ -25,7 +25,9 @@ server {
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_prefer_server_ciphers off;
 
-    root /opt/roundcube;
+    # Roundcube 1.7 isolates its web entry points in public_html; everything
+    # else in the installation tree is unreachable by construction.
+    root /opt/roundcube/public_html;
     index index.php;
 
     add_header X-Content-Type-Options nosniff always;
@@ -43,8 +45,7 @@ server {
         fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
     }
 
-    # Roundcube internals must never be web-visible.
-    location ~ ^/(config|logs|temp|bin|SQL|vendor|\.git|composer\.|INSTALL|LICENSE|README|UPGRADING|CHANGELOG) {
+    location ~ /\. {
         deny all;
     }
 }

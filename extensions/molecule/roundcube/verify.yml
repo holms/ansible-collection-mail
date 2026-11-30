@@ -1,0 +1,100 @@
+---
+- name: Verify
+  hosts: "{{ lookup('ansible.builtin.env', 'MOLECULE_PLATFORM') | default('molecule', true) }}"
+  gather_facts: true
+  tasks:
+    - name: Gather service facts
+      ansible.builtin.service_facts:
+
+    - name: Verify nginx and php-fpm are running
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.services['nginx.service']['state'] == 'running'
+          - ansible_facts.services[php_fpm_fact]['state'] == 'running'
+      vars:
+        php_fpm_fact: >-
+          {{ ansible_facts.services.keys() | select('match', '^php[0-9.]*-?fpm\.service$') | list | first | default('php-fpm.service') }}
+
+    - name: Verify web listeners accept connections
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ item }}"
+        timeout: 5
+      loop: [80, 443, 9000]
+
+    # The login flow is the end-to-end proof: roundcube authenticates
+    # against dovecot IMAP with the virtual user database, so a successful
+    # login exercises web server, php-fpm, roundcube config and IMAP auth.
+    - name: Fetch the login page over HTTPS
+      ansible.builtin.uri:
+        url: "https://127.0.0.1/"
+        validate_certs: false
+        return_content: true
+      register: roundcube_login_page
+      changed_when: false
+
+    - name: Assert the login page renders
+      ansible.builtin.assert:
+        that:
+          - roundcube_login_page.status == 200
+          - roundcube_login_page.content is search('login')
+        fail_msg: "Login page broken: status {{ roundcube_login_page.status }}"
+
+    - name: Log in through the web UI with IMAP credentials
+      ansible.builtin.shell: |
+        set -o pipefail
+        cd /tmp
+        rm -f rc-cookies.txt rc-login.html
+        curl -sk -c rc-cookies.txt -o rc-login.html https://127.0.0.1/
+        token=$(grep -oE 'name="_token" value="[^"]+"' rc-login.html | head -1 | sed 's/.*value="//;s/"$//')
+        test -n "$token"
+        code=$(curl -sk -b rc-cookies.txt -c rc-cookies.txt -o rc-after.html -w '%{http_code}' \
+          --data-urlencode "_token=$token" \
+          --data-urlencode "_action=login" \
+          --data-urlencode "_timezone=UTC" \
+          --data-urlencode "_url=" \
+          --data-urlencode "_user=alice@example.test" \
+          --data-urlencode "_pass=molecule-test-password-alice" \
+          https://127.0.0.1/?_task=login)
+        echo "post-code=$code"
+        # Successful login redirects (302) into the mailbox task.
+        test "$code" = "302"
+      args:
+        executable: /bin/bash
+      register: roundcube_login_flow
+      changed_when: false
+      no_log: true
+
+    - name: Assert webmail login succeeds
+      ansible.builtin.assert:
+        that:
+          - roundcube_login_flow.rc == 0
+        fail_msg: "Roundcube login failed:\n{{ roundcube_login_flow.stdout }}\n{{ roundcube_login_flow.stderr }}"
+
+    - name: Assert a bad password is rejected
+      ansible.builtin.shell: |
+        set -o pipefail
+        cd /tmp
+        rm -f rc2-cookies.txt rc2-login.html
+        curl -sk -c rc2-cookies.txt -o rc2-login.html https://127.0.0.1/
+        token=$(grep -oE 'name="_token" value="[^"]+"' rc2-login.html | head -1 | sed 's/.*value="//;s/"$//')
+        code=$(curl -sk -b rc2-cookies.txt -o /dev/null -w '%{http_code}' \
+          --data-urlencode "_token=$token" \
+          --data-urlencode "_action=login" \
+          --data-urlencode "_user=alice@example.test" \
+          --data-urlencode "_pass=wrong-password" \
+          https://127.0.0.1/?_task=login)
+        echo "bad-pass-code=$code"
+        # Failed logins redisplay the form with 200 (or 401), never 302.
+        test "$code" != "302"
+      args:
+        executable: /bin/bash
+      register: roundcube_bad_login
+      changed_when: false
+      no_log: true
+
+    - name: Assert bad-login probe behaved as expected
+      ansible.builtin.assert:
+        that:
+          - roundcube_bad_login.rc == 0
+        fail_msg: "Bad password probe wrong:\n{{ roundcube_bad_login.stdout }}"
