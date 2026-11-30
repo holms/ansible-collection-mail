@@ -15,9 +15,11 @@ server {
 {% endif %}
 
 server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
-    http2 on;
+    # The listen-directive http2 form works on both nginx < 1.25.1 (EL9
+    # ships 1.20) and newer releases; the standalone "http2 on" directive
+    # does not exist before 1.25.1.
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
     server_name {{ roundcube_server_name }};
 
     ssl_certificate {{ roundcube_tls_cert_file }};
