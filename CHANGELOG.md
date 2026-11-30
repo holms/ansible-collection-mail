@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.3.0 — 2026-11-30
+
+### Added — `holms.mail.roundcube` (new role)
+
+- Roundcube webmail 1.7.x installed from the official complete release
+  tarball with pinned sha256 — no composer step, no distro package
+  archaeology
+- nginx + php-fpm on a uniform tcp upstream across all platforms; EL9
+  switches to the php:8.3 module stream since roundcube 1.7 requires
+  PHP >= 8.1 and EL9's default is 8.0
+- TLS reuses the postfix role's certificate — webmail lives on the same
+  hostname; HTTP redirects to HTTPS while the ACME webroot stays reachable
+  so certificate renewals keep working (the balancer pattern)
+- SQLite database by default — webmail preferences need no extra services;
+  any PDO DSN can be configured instead
+- IMAP login against the local dovecot (the same virtual user database as
+  everything else), SMTP submission on localhost:587 with the user's own
+  credentials, managesieve plugin wired to the dovecot role's sieve server
+  so users manage their filter rules through the web UI
+- Fedora is supported here even though the rspamd role excludes it — the
+  roundcube scenario skips rspamd on Fedora and tests the remaining stack
+
 ## v1.2.0 — 2026-11-30
 
 ### Added — `holms.mail.rspamd` (new role)

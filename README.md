@@ -20,7 +20,7 @@ This collection is the ground-up modernization of the 2014
 | `holms.mail.postfix` | **available** | Bulk-capable outbound MTA: submission 587/465, DKIM signing, provider lanes, TLS, bounces, DNS report |
 | `holms.mail.dovecot` | **available** | IMAP mailbox access, LMTP delivery + SMTP authentication for virtual users, one user database |
 | `holms.mail.rspamd` | stable | Spam filtering, DKIM signing, greylisting, ratelimits — rspamd 4.x upstream |
-| `holms.mail.roundcube` | planned (v1.3) | Webmail |
+| `holms.mail.roundcube` | stable | Roundcube webmail — nginx+php-fpm, sqlite, IMAP/SMTP/managesieve on localhost |
 | `holms.mail.listmonk` | planned (v1.4) | Newsletter management, campaigns, one-click unsubscribe |
 
 ## Quick start — outbound mail server in 5 minutes
@@ -82,8 +82,10 @@ The collection grows one role per release; every role is tested on Debian
   alternative to opendkim, spam-to-Junk sieve activation including dovecot
   2.4. rspamd supports five platforms — Fedora is excluded because no
   upstream package exists for it.
-- **v1.3 — `holms.mail.roundcube`**: webmail speaking IMAP/SMTP to the local
-  server, with the managesieve plugin for user filter rules.
+- ~~**v1.3 — `holms.mail.roundcube`**~~ — **shipped**: roundcube 1.7 webmail
+  on nginx+php-fpm with a sqlite database, TLS reusing the postfix
+  certificate, IMAP login against the local dovecot, submission through
+  localhost:587 and the managesieve plugin for user filter rules.
 - **v1.4 — `holms.mail.listmonk`**: newsletter management — campaigns, list
   segmentation, templates, one-click unsubscribe (RFC 8058) — handing mail to
   the local postfix without authentication, plus an end-to-end Molecule

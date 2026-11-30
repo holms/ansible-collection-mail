@@ -63,6 +63,20 @@ jobs:
             platform: molecule-rockylinux9
           - scenario: rspamd
             platform: molecule-rockylinux10
+          # roundcube supports all six platforms; on Fedora the scenario
+          # skips rspamd (no package exists) and tests the rest of the stack.
+          - scenario: roundcube
+            platform: molecule-debian12
+          - scenario: roundcube
+            platform: molecule-debian13
+          - scenario: roundcube
+            platform: molecule-ubuntu2404
+          - scenario: roundcube
+            platform: molecule-rockylinux9
+          - scenario: roundcube
+            platform: molecule-rockylinux10
+          - scenario: roundcube
+            platform: molecule-fedora42
     steps:
       - name: Checkout
         uses: actions/checkout@v7
