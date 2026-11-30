@@ -1,4 +1,15 @@
 ---
+# The file module creates missing parents as root with restrictive modes;
+# /etc/opendkim/keys itself must be traversable by the opendkim user or key
+# loads fail with permission denied at signing time.
+- name: Create OpenDKIM key root directory
+  ansible.builtin.file:
+    path: /etc/opendkim/keys
+    state: directory
+    owner: opendkim
+    group: opendkim
+    mode: "0750"
+
 - name: Create OpenDKIM key directory
   ansible.builtin.file:
     path: "/etc/opendkim/keys/{{ item.domain }}"
