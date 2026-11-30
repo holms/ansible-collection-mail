@@ -112,3 +112,33 @@ Note: postfix-level rejections (e.g. plaintext auth refused by
 
 `.github/workflows/ci.yml` runs lint, a minimum-ansible-core job, and both
 scenarios across all six platforms. Merging requires the full matrix.
+
+## rspamd (phase 3 findings, validated on 4.3.1)
+
+- **rspamd 4.x ships `use = []` in milter_headers** — no header routines are
+  enabled upstream. Every routine must be listed explicitly or no scan
+  headers are ever added. Routine names live in
+  /usr/share/rspamd/plugins/milter_headers.lua (`routines['...']`).
+- **`skip_local` defaults true**: scan headers are suppressed for mail from
+  local IPs unless the routine is whitelisted in `local_headers`. All
+  containerised test injection is local — without the whitelist, scans
+  happen (visible in rspamd.log) but headers never appear.
+- **`X-Spam: yes` comes from the `spam-header` routine** and only fires at
+  the add_header action or above. `X-Spamd-Result`/`X-Spam-Status` are
+  separate routines.
+- **GTUBE force-rejects**: the pre-result is a forced action — raising the
+  reject threshold does NOT convert it to add_header. Test the junk-filing
+  path with structurally spam-shaped mail instead.
+- **swaks artifact**: passing `--header "Message-ID: ..."` duplicates the
+  Message-ID swaks generates itself → MULTIPLE_UNIQUE_HEADERS(+4.9). Use
+  python smtplib for deterministic crafted messages.
+- Controller auth: **the `Password` header works; basic auth does not**.
+  Stock config ships `secure_ip = 127.0.0.1` so localhost bypasses auth
+  entirely — probes must go over a non-loopback interface to test auth.
+- `rspamadm configdump worker-controller` reports NOT FOUND even when the
+  worker runs fine — don't trust it as a health signal.
+- Dovecot 2.4 global sieve scripts: `sieve_script` block with
+  `sieve_script_type = default` + `path`; the script MUST be pre-compiled
+  with `sievec` or every delivery logs a permission error (vmail can't
+  write to /etc/dovecot/sieve) — filing still works, but the error noise
+  and per-delivery compile cost are real.
