@@ -58,3 +58,14 @@
   when:
     - roundcube_db_dsn is match('^sqlite:')
     - not roundcube_db_stat.stat.exists
+
+# initdb runs as root but the database must be writable by the web user.
+- name: Own the sqlite database to the web user
+  ansible.builtin.file:
+    path: /var/lib/roundcube/roundcube.sqlite
+    owner: "{{ roundcube_web_user }}"
+    group: "{{ roundcube_web_group }}"
+    mode: "0660"
+  when:
+    - roundcube_db_dsn is match('^sqlite:')
+    - not roundcube_db_stat.stat.exists
