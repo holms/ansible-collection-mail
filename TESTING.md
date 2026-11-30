@@ -146,3 +146,14 @@ scenarios across all six platforms. Merging requires the full matrix.
   with `sievec` or every delivery logs a permission error (vmail can't
   write to /etc/dovecot/sieve) — filing still works, but the error noise
   and per-delivery compile cost are real.
+
+- **The rpm-stable gpg.key is stale**: it serves the original 2015 key whose
+  self-certifications are SHA1, which EL10 crypto policy refuses to import
+  ("No binding signature ... SHA1 is not considered secure"). The
+  apt-stable keyring serves the SAME key id with modern self-signatures and
+  imports cleanly — use it for the yum repo gpgkey. Upstream fixed this for
+  apt in Feb 2026 (rspamd/rspamd#5889) but never updated the rpm file.
+- **ansible creates/removes is a module-level pseudo-skip**: the module
+  executes and exits early, so `changed_when` still applies — a blanket
+  `changed_when: true` breaks idempotence even though the skip "worked".
+  Gate with `when:` + stat instead (a real skip).
