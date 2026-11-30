@@ -163,11 +163,13 @@ scenarios across all six platforms. Merging requires the full matrix.
 - **Roundcube 1.7 moved the web root to `public_html/`** — pointing nginx at
   the installation root serves only an error page telling you to fix the
   docroot. The installation tree itself must stay out of the docroot.
-- **`bin/initdb.sh` requires `--dir=SQL`** — the bare invocation fails with
-  "schema directory not specified". Worse, roundcube auto-creates the sqlite
-  schema lazily on first web request, so a broken initdb can go unnoticed:
-  logins work either way. Check schema creation explicitly if you depend on
-  it.
+- **Do not run `bin/initdb.sh` at all on roundcube 1.7** — the db layer
+  auto-creates the schema on first connect, including from initdb itself, so
+  the explicit creation always loses the race and fails with "table users
+  already exists". Auto-bootstrap is the only working path; it also creates
+  the sqlite file as the web user, so no ownership fixups are needed. The
+  bare invocation additionally fails with "schema directory not specified"
+  (it requires `--dir=SQL`) — irrelevant once you stop calling it.
 - **Login flow probe**: GET `/` for the CSRF `_token` (cookie jar required),
   POST `_action=login` to `/?_task=login`. Success redirects with 302;
   failure returns 401. The successful login is a full end-to-end proof of

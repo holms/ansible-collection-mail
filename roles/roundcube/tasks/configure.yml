@@ -37,35 +37,9 @@
     mode: "0640"
   notify: Restart php-fpm
 
-# Explicit schema creation is the documented path; roundcube would lazily
-# auto-create the sqlite schema on first web request anyway, but relying on
-# that is undocumented. For sqlite the db file's existence is the guard —
-# initdb errors out when the tables already exist. Non-sqlite DSNs skip this
-# (their bootstrap is the operator's schema migration concern).
-- name: Stat the sqlite database file
-  ansible.builtin.stat:
-    path: /var/lib/roundcube/roundcube.sqlite
-  register: roundcube_db_stat
-  when: roundcube_db_dsn is match('^sqlite:')
-
-- name: Initialize the roundcube database schema
-  ansible.builtin.command: bin/initdb.sh --dir=SQL
-  args:
-    chdir: /opt/roundcube
-  environment:
-    RCMAIL_CONFIG_DIR: /opt/roundcube/config
-  changed_when: true
-  when:
-    - roundcube_db_dsn is match('^sqlite:')
-    - not roundcube_db_stat.stat.exists
-
-# initdb runs as root but the database must be writable by the web user.
-- name: Own the sqlite database to the web user
-  ansible.builtin.file:
-    path: /var/lib/roundcube/roundcube.sqlite
-    owner: "{{ roundcube_web_user }}"
-    group: "{{ roundcube_web_group }}"
-    mode: "0660"
-  when:
-    - roundcube_db_dsn is match('^sqlite:')
-    - not roundcube_db_stat.stat.exists
+# No explicit database initialization: roundcube's db layer auto-creates the
+# schema on first connect — including from bin/initdb.sh itself, which is why
+# explicit initdb can never succeed on 1.7 ("table users already exists" —
+# the auto-bootstrap always wins the race). The verify login probe proves the
+# schema end-to-end, and auto-bootstrap creates the sqlite file as the web
+# user, so ownership is correct by construction.
