@@ -1,0 +1,8 @@
+# Managed by Ansible (holms.mail.rspamd).
+# Wired for the local clamd socket; the role does not install clamav —
+# enable rspamd_antivirus after installing clamd yourself.
+{% if rspamd_antivirus | bool %}
+clamav {
+  servers = "/var/run/clamav/clamd.ctl";
+}
+{% endif %}

@@ -1,0 +1,254 @@
+---
+- name: Verify
+  hosts: "{{ lookup('ansible.builtin.env', 'MOLECULE_PLATFORM') | default('molecule', true) }}"
+  gather_facts: true
+  tasks:
+    - name: Gather service facts
+      ansible.builtin.service_facts:
+
+    - name: Verify rspamd and redis are running
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.services['rspamd.service']['state'] == 'running'
+          - ansible_facts.services[redis_service_fact]['state'] == 'running'
+      vars:
+        redis_service_fact: "{{ 'redis-server.service' if ansible_facts['os_family'] == 'Debian' else 'redis.service' }}"
+
+    - name: Verify listeners accept connections
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: "{{ item }}"
+        timeout: 5
+      loop:
+        - 11332
+        - 11334
+        - 6379
+
+    # Outbound path: authenticated submission must carry a DKIM signature
+    # made by rspamd with the shared postfix keyring.
+    - name: Authenticated submission over TLS
+      ansible.builtin.command: >-
+        swaks --server 127.0.0.1:587
+        --helo mx.example.test
+        --tls
+        --auth plain --auth-user alice@example.test --auth-password molecule-test-password-alice
+        --from alice@example.test --to bob@example.test
+        --header "Subject: molecule-rspamd-outbound" --body "outbound body"
+        --timeout 15
+      register: rspamd_outbound_send
+      changed_when: false
+
+    - name: Assert authenticated submission accepted
+      ansible.builtin.assert:
+        that:
+          - rspamd_outbound_send.stdout is search('250.*queued|250 2\.0\.0')
+        fail_msg: "Authenticated submission failed:\n{{ rspamd_outbound_send.stdout }}"
+
+    - name: Wait for outbound delivery to bob's Maildir
+      ansible.builtin.shell: |
+        set -o pipefail
+        f=$(ls /var/vmail/example.test/bob/mail/new/* /var/vmail/example.test/bob/mail/.INBOX/new/* 2>/dev/null | head -1)
+        echo "$f"
+        test -n "$f"
+      args:
+        executable: /bin/bash
+      register: rspamd_outbound_mail
+      changed_when: false
+      retries: 10
+      delay: 2
+      until: rspamd_outbound_mail.stdout | length > 0
+
+    - name: Read outbound mail
+      ansible.builtin.slurp:
+        src: "{{ rspamd_outbound_mail.stdout }}"
+      register: rspamd_outbound_content
+
+    - name: Assert outbound mail is DKIM-signed by rspamd
+      ansible.builtin.assert:
+        that:
+          - rspamd_outbound_content.content | b64decode is search('DKIM-Signature:')
+          - rspamd_outbound_content.content | b64decode is search('d=example.test')
+          - rspamd_outbound_content.content | b64decode is search('s=mail')
+        fail_msg: "Outbound mail missing rspamd DKIM signature:\n{{ rspamd_outbound_content.content | b64decode }}"
+
+    # Cryptographic verification with dkimpy against the shared keyring.
+    - name: Save outbound mail for verification
+      ansible.builtin.copy:
+        content: "{{ rspamd_outbound_content.content | b64decode }}"
+        dest: /tmp/molecule-outbound.eml
+        mode: "0644"
+
+    - name: Extract DKIM public key into a DNS-style record file
+      ansible.builtin.shell: |
+        set -o pipefail
+        printf 'mail._domainkey.example.test. TXT "v=DKIM1; k=rsa; p=%s"\n' \
+          "$(openssl rsa -in /etc/opendkim/keys/example.test/mail.private -pubout -outform der 2>/dev/null | openssl base64 -A)" \
+          > /tmp/molecule-dkim-dns.txt
+      args:
+        executable: /bin/bash
+      changed_when: true
+
+    - name: Verify DKIM signature cryptographically
+      ansible.builtin.shell: |
+        python3 - <<'PYEOF'
+        import sys
+        import dkim
+        with open('/tmp/molecule-outbound.eml', 'rb') as fh:
+            message = fh.read()
+        with open('/tmp/molecule-dkim-dns.txt') as fh:
+            key_rdata = fh.read().split('"')[1].encode()
+        def dns_lookup(name, timeout=0):
+            if b'mail._domainkey.example.test' in name:
+                return key_rdata
+            return None
+        if dkim.verify(message, dnsfunc=dns_lookup):
+            print('DKIM signature valid')
+        else:
+            print('DKIM signature INVALID')
+            sys.exit(1)
+        PYEOF
+      args:
+        executable: /bin/bash
+      register: rspamd_dkim_verify
+      changed_when: false
+
+    # Inbound ham: realistic headers keep the score under the greylist
+    # threshold; must be scanned, accepted and delivered to the INBOX.
+    # Clean control mail: python-crafted with proper charset, FQDN
+    # message-id and single copies of every unique header. Scores below the
+    # test add_header threshold (~0.4 observed) and must land unflagged in
+    # the INBOX. swaks is unfit for this: passing an explicit Message-ID
+    # duplicates the one swaks generates, which rspamd penalises heavily.
+    - name: Send inbound ham through the MX port
+      ansible.builtin.command: >
+        python3 -c
+        "import smtplib;
+        m='From: friend@example.org\r\nTo: bob@example.test\r\nSubject: molecule-rspamd-ham\r\nDate: Mon, 30 Nov 2026 10:00:00 +0000\r\nMessage-ID: <molecule-ham-1@mail.example.org>\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHello bob, this is a perfectly normal message with enough body text to look like a real email conversation.\r\n';
+        s=smtplib.SMTP('127.0.0.1',25); s.sendmail('friend@example.org',['bob@example.test'],m); print('ham accepted' if s.noop()[0]==250 else 'ham failed'); s.quit()"
+      register: rspamd_ham_send
+      changed_when: false
+
+    - name: Assert ham accepted
+      ansible.builtin.assert:
+        that:
+          - rspamd_ham_send.stdout is search('ham accepted')
+        fail_msg: "Ham was not accepted:\n{{ rspamd_ham_send.stdout }}"
+
+    - name: Wait for ham delivery to the INBOX
+      ansible.builtin.shell: |
+        set -o pipefail
+        f=$(ls /var/vmail/example.test/bob/mail/new/* /var/vmail/example.test/bob/mail/.INBOX/new/* 2>/dev/null | grep -v Junk | tail -1)
+        echo "$f"
+        test -n "$f"
+      args:
+        executable: /bin/bash
+      register: rspamd_ham_mail
+      changed_when: false
+      retries: 10
+      delay: 2
+      until: rspamd_ham_mail.stdout | length > 0
+
+    - name: Read ham mail
+      ansible.builtin.slurp:
+        src: "{{ rspamd_ham_mail.stdout }}"
+      register: rspamd_ham_content
+
+    - name: Assert ham carries scan results but no spam flag
+      ansible.builtin.assert:
+        that:
+          - rspamd_ham_content.content | b64decode is search('X-Spamd-Result:')
+          - rspamd_ham_content.content | b64decode is not search('X-Spam: yes')
+        fail_msg: "Ham scan headers wrong:\n{{ rspamd_ham_content.content | b64decode }}"
+
+    # GTUBE: the standard spam test string scores far above the reject
+    # threshold and must be refused at SMTP time.
+    - name: Send GTUBE spam through the MX port
+      ansible.builtin.command: >-
+        swaks --server 127.0.0.1:25
+        --helo spammer.example.net
+        --from spammer@example.net --to bob@example.test
+        --header "Subject: molecule-rspamd-gtube"
+        --header "Date: Mon, 30 Nov 2026 10:05:00 +0000"
+        --header "Message-ID: <molecule-gtube-1@example.net>"
+        --body "XJS*C4JDBQADN1.NSBN3*2IDNEN*GTUBE-STANDARD-ANTI-UBE-TEST-EMAIL*C.34X"
+        --timeout 15
+      register: rspamd_gtube_send
+      failed_when: false
+      changed_when: false
+
+    - name: Assert GTUBE rejected at SMTP time
+      ansible.builtin.assert:
+        that:
+          - rspamd_gtube_send.stdout is search('5\d\d')
+          - rspamd_gtube_send.stdout is not search('250.*queued')
+        fail_msg: "GTUBE spam was not rejected:\n{{ rspamd_gtube_send.stdout }}"
+
+    # Greylist/deliver path: an ugly message scoring between add_header and
+    # reject is accepted but flagged, and the sieve rule files it to Junk.
+    # Spam-shaped control: duplicate Message-ID headers plus missing charset
+    # are deterministic structural spam signals (~5.8 observed), clearing the
+    # test add_header threshold while staying far below reject. Must be
+    # accepted, flagged X-Spam: yes, and filed into Junk by sieve.
+    - name: Send header-flagged spam through the MX port
+      ansible.builtin.command: >
+        python3 -c
+        "import smtplib;
+        m='From: suspect@example.net\r\nTo: bob@example.test\r\nSubject: molecule-rspamd-medium\r\nMessage-ID: <a@suspect>\r\nMessage-ID: <b@suspect>\r\n\r\nMessage with broken unique headers, the classic shape of automated spam software output.\r\n';
+        s=smtplib.SMTP('127.0.0.1',25); s.sendmail('suspect@example.net',['bob@example.test'],m); print('medium accepted' if s.noop()[0]==250 else 'medium failed'); s.quit()"
+      register: rspamd_medium_send
+      changed_when: false
+
+    - name: Wait for medium spam in the Junk folder
+      ansible.builtin.shell: |
+        set -o pipefail
+        f=$(ls /var/vmail/example.test/bob/mail/.Junk/new/* 2>/dev/null | head -1)
+        echo "$f"
+        test -n "$f"
+      args:
+        executable: /bin/bash
+      register: rspamd_junk_mail
+      changed_when: false
+      retries: 15
+      delay: 2
+      until: rspamd_junk_mail.stdout | length > 0
+
+    - name: Read junked mail
+      ansible.builtin.slurp:
+        src: "{{ rspamd_junk_mail.stdout }}"
+      register: rspamd_junk_content
+
+    - name: Assert junked mail carries the spam flag
+      ansible.builtin.assert:
+        that:
+          - rspamd_junk_content.content | b64decode is search('X-Spam: yes')
+        fail_msg: "Junked mail missing spam flag:\n{{ rspamd_junk_content.content | b64decode }}"
+
+    # Controller web UI. Probed over the container's eth0 address because
+    # rspamd's stock configuration bypasses authentication for localhost
+    # (secure_ip): remote access is where the password must be enforced.
+    # Authentication is the Password header — basic auth is not supported.
+    - name: Probe controller without credentials
+      ansible.builtin.shell: |
+        curl -s -o /dev/null -w '%{http_code}' --noproxy '*' "http://$(hostname -i | awk '{print $1}'):11334/stat"
+      args:
+        executable: /bin/bash
+      register: rspamd_controller_anon
+      changed_when: false
+
+    - name: Probe controller with password
+      ansible.builtin.shell: |
+        curl -s -o /dev/null -w '%{http_code}' --noproxy '*' \
+          -H 'Password: {{ rspamd_controller_password }}' \
+          "http://$(hostname -i | awk '{print $1}'):11334/stat"
+      args:
+        executable: /bin/bash
+      register: rspamd_controller_auth
+      changed_when: false
+      no_log: true
+
+    - name: Assert controller authentication works
+      ansible.builtin.assert:
+        that:
+          - rspamd_controller_anon.stdout == '401'
+          - rspamd_controller_auth.stdout == '200'
+        fail_msg: "Controller probes wrong: anon={{ rspamd_controller_anon.stdout }} (want 401), auth={{ rspamd_controller_auth.stdout }} (want 200)"

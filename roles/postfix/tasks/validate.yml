@@ -41,8 +41,8 @@
 - name: Validate DKIM signer
   ansible.builtin.assert:
     that:
-      - postfix_dkim_signer in ['opendkim', 'none']
-    fail_msg: "postfix_dkim_signer must be opendkim or none; got '{{ postfix_dkim_signer }}'"
+      - postfix_dkim_signer in ['opendkim', 'rspamd', 'none']
+    fail_msg: "postfix_dkim_signer must be opendkim, rspamd or none; got '{{ postfix_dkim_signer }}'"
     quiet: true
 
 - name: Validate provider lanes shape

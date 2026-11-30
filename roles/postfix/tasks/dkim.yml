@@ -1,21 +1,23 @@
 ---
-# The file module creates missing parents as root with restrictive modes;
+# Keys live here regardless of signer: opendkim reads them directly,
+# the rspamd role copies them into its own readable directory. The file
+# module creates missing parents as root with restrictive modes;
 # /etc/opendkim/keys itself must be traversable by the opendkim user or key
 # loads fail with permission denied at signing time.
 - name: Create OpenDKIM key root directory
   ansible.builtin.file:
     path: /etc/opendkim/keys
     state: directory
-    owner: opendkim
-    group: opendkim
+    owner: "{{ 'opendkim' if postfix_dkim_signer == 'opendkim' else 'root' }}"
+    group: "{{ 'opendkim' if postfix_dkim_signer == 'opendkim' else 'root' }}"
     mode: "0750"
 
 - name: Create OpenDKIM key directory
   ansible.builtin.file:
     path: "/etc/opendkim/keys/{{ item.domain }}"
     state: directory
-    owner: opendkim
-    group: opendkim
+    owner: "{{ 'opendkim' if postfix_dkim_signer == 'opendkim' else 'root' }}"
+    group: "{{ 'opendkim' if postfix_dkim_signer == 'opendkim' else 'root' }}"
     mode: "0750"
   loop: "{{ postfix_effective_dkim_domains }}"
   loop_control:
@@ -39,82 +41,10 @@
 - name: Protect DKIM private keys
   ansible.builtin.file:
     path: "/etc/opendkim/keys/{{ item.domain }}/{{ item.selector }}.private"
-    owner: opendkim
-    group: opendkim
+    owner: "{{ 'opendkim' if postfix_dkim_signer == 'opendkim' else 'root' }}"
+    group: "{{ 'opendkim' if postfix_dkim_signer == 'opendkim' else 'root' }}"
     mode: "0600"
   loop: "{{ postfix_effective_dkim_domains }}"
   loop_control:
     label: "{{ item.domain }}"
 
-# opendkim 2.11 ships Type=forking units that race the pid file on modern
-# systemd and time out; running foreground under Type=simple is the
-# upstream-recommended mode.
-- name: Create opendkim systemd drop-in directory
-  ansible.builtin.file:
-    path: /etc/systemd/system/opendkim.service.d
-    state: directory
-    owner: root
-    group: root
-    mode: "0755"
-
-- name: Install opendkim systemd drop-in
-  ansible.builtin.template:
-    src: opendkim-systemd-dropin.conf.j2
-    dest: /etc/systemd/system/opendkim.service.d/ansible.conf
-    owner: root
-    group: root
-    mode: "0644"
-    force: true
-  notify:
-    - Reload systemd configuration
-    - Restart opendkim
-
-- name: Configure OpenDKIM
-  ansible.builtin.template:
-    src: opendkim.conf.j2
-    dest: /etc/opendkim.conf
-    mode: "0644"
-  notify: Restart opendkim
-
-- name: Deploy OpenDKIM key table
-  ansible.builtin.template:
-    src: KeyTable.j2
-    dest: /etc/opendkim/KeyTable
-    owner: opendkim
-    group: opendkim
-    mode: "0640"
-  notify: Restart opendkim
-
-- name: Deploy OpenDKIM signing table
-  ansible.builtin.template:
-    src: SigningTable.j2
-    dest: /etc/opendkim/SigningTable
-    owner: opendkim
-    group: opendkim
-    mode: "0640"
-  notify: Restart opendkim
-
-- name: Deploy OpenDKIM trusted hosts
-  ansible.builtin.template:
-    src: TrustedHosts.j2
-    dest: /etc/opendkim/TrustedHosts
-    owner: opendkim
-    group: opendkim
-    mode: "0640"
-  notify: Restart opendkim
-
-# Debian reads SOCKET from /etc/default/opendkim; the packaged default
-# already uses a local inet socket on 8891, but pin it to be certain.
-- name: Pin OpenDKIM socket on the Debian family
-  ansible.builtin.lineinfile:
-    path: /etc/default/opendkim
-    regexp: '^SOCKET='
-    line: 'SOCKET=inet:8891@127.0.0.1'
-  when: ansible_facts['os_family'] == 'Debian'
-  notify: Restart opendkim
-
-- name: Enable and start OpenDKIM
-  ansible.builtin.service:
-    name: opendkim
-    state: started
-    enabled: true

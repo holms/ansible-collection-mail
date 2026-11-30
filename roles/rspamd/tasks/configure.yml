@@ -1,0 +1,78 @@
+---
+- name: Deploy rspamd drop-in configuration
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/rspamd/local.d/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - worker-proxy.inc
+    - redis.conf
+    - milter_headers.conf
+    - actions.conf
+    - classifier-bayes.conf
+    - greylist.conf
+    - ratelimit.conf
+    - antivirus.conf
+  notify: Restart rspamd
+
+# rspamadm pw salts randomly, so the hash alone can never converge. The
+# generated hash is persisted in a root-only file and only regenerated when
+# the sha256 of the vault password changes; the template then deploys the
+# persisted hash, which keeps every run convergent and still repairs manual
+# edits. The plaintext itself is never written anywhere.
+- name: Checksum the controller password
+  ansible.builtin.shell: |
+    printf '%s' '{{ rspamd_controller_password }}' | openssl dgst -sha256 -r | awk '{print $1}'
+  args:
+    executable: /bin/bash
+  register: rspamd_controller_checksum
+  changed_when: false
+  no_log: true
+  when: rspamd_controller_enable | bool
+
+# Missing files on the first run are the normal case, not an error.
+- name: Read persisted controller password state
+  ansible.builtin.shell: |
+    cat /etc/rspamd/.controller-pw.sha256 /etc/rspamd/.controller-pw.hash 2>/dev/null
+  args:
+    executable: /bin/bash
+  register: rspamd_controller_state
+  changed_when: false
+  failed_when: false
+  when: rspamd_controller_enable | bool
+
+- name: Regenerate controller password hash when the password changed
+  ansible.builtin.shell: |
+    rspamadm pw -p '{{ rspamd_controller_password }}' > /etc/rspamd/.controller-pw.hash
+    chmod 600 /etc/rspamd/.controller-pw.hash
+    printf '%s' '{{ rspamd_controller_checksum.stdout }}' > /etc/rspamd/.controller-pw.sha256
+    chmod 600 /etc/rspamd/.controller-pw.sha256
+  args:
+    executable: /bin/bash
+  when:
+    - rspamd_controller_enable | bool
+    - >-
+      rspamd_controller_state.stdout_lines | length < 2 or
+      rspamd_controller_state.stdout_lines[0] != rspamd_controller_checksum.stdout
+  register: rspamd_controller_rehash
+  no_log: true
+
+- name: Read the persisted controller password hash
+  ansible.builtin.slurp:
+    src: /etc/rspamd/.controller-pw.hash
+  register: rspamd_controller_hash_file
+  when: rspamd_controller_enable | bool
+
+- name: Deploy controller worker configuration
+  ansible.builtin.template:
+    src: worker-controller.inc.j2
+    dest: /etc/rspamd/local.d/worker-controller.inc
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    rspamd_controller_password_hash: "{{ rspamd_controller_hash_file.content | b64decode | trim }}"
+  when: rspamd_controller_enable | bool
+  notify: Restart rspamd

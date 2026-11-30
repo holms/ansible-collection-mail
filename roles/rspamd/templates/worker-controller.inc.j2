@@ -1,0 +1,6 @@
+# Managed by Ansible (holms.mail.rspamd).
+# Web UI + REST API. Password-protected; the hash is rspamd's pbkdf2 form
+# generated target-side with rspamadm.
+bind_socket = "{{ rspamd_controller_bind }}";
+password = "{{ rspamd_controller_password_hash }}";
+enable_password = "{{ rspamd_controller_password_hash }}";

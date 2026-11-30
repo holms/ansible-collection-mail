@@ -1,0 +1,25 @@
+---
+# Redis holds bayes tokens, greylisting triplets and ratelimit buckets.
+# Bound to localhost by default everywhere; cap memory so a growing bayes
+# database cannot evict the host.
+- name: Cap redis memory usage
+  ansible.builtin.lineinfile:
+    path: "{{ ansible_facts['os_family'] == 'Debian' and '/etc/redis/redis.conf' or '/etc/redis/redis.conf' }}"
+    regexp: '^#?\s*maxmemory\s'
+    line: "maxmemory {{ rspamd_redis_maxmemory }}"
+    backrefs: false
+  notify: Restart redis
+
+- name: Evict least recently used volatile keys first
+  ansible.builtin.lineinfile:
+    path: "{{ ansible_facts['os_family'] == 'Debian' and '/etc/redis/redis.conf' or '/etc/redis/redis.conf' }}"
+    regexp: '^#?\s*maxmemory-policy\s'
+    line: "maxmemory-policy allkeys-lru"
+    backrefs: false
+  notify: Restart redis
+
+- name: Enable and start redis
+  ansible.builtin.service:
+    name: "{{ rspamd_redis_service }}"
+    state: started
+    enabled: true

@@ -1,0 +1,49 @@
+---
+# The upstream stable repository is the only source of trustworthy modern
+# rspamd packages: distro packages are ancient (Debian 12 ships 3.4) or
+# absent (the whole RedHat family). Keys and repos are signed upstream.
+- name: Install repository prerequisites on the Debian family
+  ansible.builtin.apt:
+    name: [curl, ca-certificates]
+    state: present
+    update_cache: true
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Install rspamd upstream signing key on the Debian family
+  ansible.builtin.get_url:
+    url: https://rspamd.com/apt-stable/gpg.key
+    dest: /etc/apt/keyrings/rspamd.asc
+    owner: root
+    group: root
+    mode: "0644"
+  when: ansible_facts['os_family'] == 'Debian'
+  register: rspamd_apt_key
+
+- name: Configure rspamd upstream apt repository
+  ansible.builtin.copy:
+    content: >-
+      deb [signed-by=/etc/apt/keyrings/rspamd.asc] https://rspamd.com/apt-stable/ {{ ansible_facts['distribution_release'] }} main
+    dest: /etc/apt/sources.list.d/rspamd.list
+    owner: root
+    group: root
+    mode: "0644"
+  when: ansible_facts['os_family'] == 'Debian'
+  register: rspamd_apt_repo
+
+- name: Update apt cache after repository change
+  ansible.builtin.apt:
+    update_cache: true
+  when:
+    - ansible_facts['os_family'] == 'Debian'
+    - rspamd_apt_key is changed or rspamd_apt_repo is changed
+
+- name: Configure rspamd upstream yum repository
+  ansible.builtin.yum_repository:
+    name: rspamd
+    description: Rspamd stable repository
+    baseurl: "https://rspamd.com/rpm-stable/centos-{{ ansible_facts['distribution_major_version'] }}/$basearch"
+    enabled: true
+    gpgcheck: true
+    repo_gpgcheck: true
+    gpgkey: https://rspamd.com/rpm-stable/gpg.key
+  when: ansible_facts['os_family'] == 'RedHat'

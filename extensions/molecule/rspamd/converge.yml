@@ -1,0 +1,16 @@
+---
+- name: Converge
+  hosts: "{{ lookup('ansible.builtin.env', 'MOLECULE_PLATFORM') | default('molecule', true) }}"
+  gather_facts: true
+  tasks:
+    - name: Apply holms.mail.postfix role
+      ansible.builtin.include_role:
+        name: holms.mail.postfix
+
+    - name: Apply holms.mail.dovecot role
+      ansible.builtin.include_role:
+        name: holms.mail.dovecot
+
+    - name: Apply holms.mail.rspamd role
+      ansible.builtin.include_role:
+        name: holms.mail.rspamd

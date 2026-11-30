@@ -100,6 +100,17 @@ protocol lmtp {
   }
 {% endif %}
 }
+{% if dovecot_sieve | bool %}
+
+# Global default sieve script: file spam-flagged mail into Junk for users
+# without a personal script. Pigeonhole 2.4 requires named sieve_script
+# blocks; global scripts must be pre-compiled with sievec (see tasks).
+sieve_script spam_default {
+  sieve_script_type = default
+  sieve_script_name = spam
+  path = /var/lib/dovecot/sieve/default.sieve
+}
+{% endif %}
 {% else %}
 
 # --- Dovecot 2.3 syntax ------------------------------------------------------

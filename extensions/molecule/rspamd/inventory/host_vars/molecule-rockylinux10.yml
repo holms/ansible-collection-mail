@@ -1,0 +1,4 @@
+---
+postfix_tls_cert: letsencrypt
+postfix_letsencrypt_email: postmaster@example.test
+postfix_certbot_command: /opt/certbot-shim/certbot

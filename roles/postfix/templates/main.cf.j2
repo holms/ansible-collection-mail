@@ -71,8 +71,8 @@ broken_sasl_auth_clients = yes
 # ---------------------------------------------------------------------------
 {% if postfix_dkim_signer != 'none' %}
 milter_default_action = accept
-smtpd_milters = inet:127.0.0.1:8891
-non_smtpd_milters = inet:127.0.0.1:8891
+smtpd_milters = inet:127.0.0.1:{{ 8891 if postfix_dkim_signer == 'opendkim' else 11332 }}
+non_smtpd_milters = inet:127.0.0.1:{{ 8891 if postfix_dkim_signer == 'opendkim' else 11332 }}
 {% endif %}
 
 # ---------------------------------------------------------------------------

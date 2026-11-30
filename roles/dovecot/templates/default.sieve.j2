@@ -1,7 +1,8 @@
 # Managed by Ansible (holms.mail.dovecot).
 # Default rule: anything marked as spam by rspamd goes to Junk.
+# rspamd writes the flag lowercase; sieve :is is case-sensitive.
 require "fileinto";
-if header :is "X-Spam" "Yes" {
+if header :is "X-Spam" "yes" {
   fileinto "{{ dovecot_junk_folder }}";
   stop;
 }

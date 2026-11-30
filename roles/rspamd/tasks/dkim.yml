@@ -1,0 +1,50 @@
+---
+# The postfix role generates signing keys under /etc/opendkim/keys for
+# whichever signer is active. rspamd cannot read them there (root-only when
+# opendkim is absent), so each key is copied into rspamd-readable storage.
+# Key rotation still happens in the postfix location; the copy refreshes
+# on the next run and DNS records never change format.
+# Prefer the postfix role's own computed fact when the roles run in one
+# play; fall back to the raw variables for standalone ordering.
+- name: Compute DKIM domains from postfix role variables
+  ansible.builtin.set_fact:
+    rspamd_fallback_dkim_domains: >-
+      {{ postfix_dkim_domains | default([]) | list if postfix_dkim_domains | default([]) | length > 0
+         else [{ 'domain': postfix_domain | default(''), 'selector': postfix_dkim_selector | default('mail') }] }}
+
+- name: Compute effective DKIM domains
+  ansible.builtin.set_fact:
+    rspamd_effective_dkim_domains: >-
+      {{ postfix_effective_dkim_domains | default([])
+         if postfix_effective_dkim_domains | default([]) | length > 0
+         else rspamd_fallback_dkim_domains }}
+
+- name: Create rspamd key directory
+  ansible.builtin.file:
+    path: "{{ rspamd_key_dir }}"
+    state: directory
+    owner: "{{ rspamd_user }}"
+    group: "{{ rspamd_group }}"
+    mode: "0750"
+
+- name: Copy DKIM private keys for rspamd
+  ansible.builtin.copy:
+    src: "{{ rspamd_postfix_key_root }}/{{ item.domain }}/{{ item.selector }}.private"
+    dest: "{{ rspamd_key_dir }}/{{ item.domain }}.{{ item.selector }}.key"
+    owner: "{{ rspamd_user }}"
+    group: "{{ rspamd_group }}"
+    mode: "0600"
+    remote_src: true
+  loop: "{{ rspamd_effective_dkim_domains }}"
+  loop_control:
+    label: "{{ item.domain }} ({{ item.selector }})"
+  notify: Restart rspamd
+
+- name: Deploy DKIM signing configuration
+  ansible.builtin.template:
+    src: dkim_signing.conf.j2
+    dest: /etc/rspamd/local.d/dkim_signing.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart rspamd

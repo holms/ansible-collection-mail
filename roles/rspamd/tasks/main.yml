@@ -1,0 +1,40 @@
+---
+- name: Validate role input
+  ansible.builtin.include_tasks: validate.yml
+
+- name: Configure upstream rspamd repository
+  ansible.builtin.include_tasks: repository.yml
+
+- name: Install packages
+  ansible.builtin.include_tasks: install.yml
+
+- name: Configure redis
+  ansible.builtin.include_tasks: redis.yml
+
+- name: Bridge DKIM keys from the postfix role
+  ansible.builtin.include_tasks: dkim.yml
+  when: rspamd_dkim_signing | bool
+
+- name: Configure rspamd
+  ansible.builtin.include_tasks: configure.yml
+
+- name: Start services
+  ansible.builtin.include_tasks: service.yml
+
+- name: Apply pending configuration reloads
+  ansible.builtin.meta: flush_handlers
+
+- name: Gather service facts for firewalld integration
+  ansible.builtin.service_facts:
+
+- name: Open controller port in firewalld
+  ansible.posix.firewalld:
+    port: 11334/tcp
+    permanent: true
+    state: enabled
+    immediate: true
+  when:
+    - rspamd_manage_firewall | bool
+    - rspamd_controller_enable | bool
+    - ansible_facts.services['firewalld.service'] is defined
+    - ansible_facts.services['firewalld.service']['state'] == 'running'

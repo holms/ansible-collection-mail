@@ -1,0 +1,7 @@
+# Managed by Ansible (holms.mail.rspamd).
+# Self-scan mode: the proxy scans messages itself instead of forwarding to
+# scanning workers — right for a single-node mail server. Postfix talks to
+# this worker over the milter protocol on localhost:11332.
+upstream "local" {
+  self_scan = yes;
+}

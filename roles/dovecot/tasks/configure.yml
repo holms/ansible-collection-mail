@@ -86,6 +86,23 @@
   register: dovecot_default_sieve
   when: dovecot_sieve | bool
 
+- name: Pre-compile the default sieve script (2.4 requirement)
+  ansible.builtin.command: sievec /var/lib/dovecot/sieve/default.sieve
+  args:
+    creates: /var/lib/dovecot/sieve/default.svbin
+  when:
+    - dovecot_sieve | bool
+    - dovecot_version is version('2.4', '>=')
+  notify: Restart dovecot
+
+- name: Recompile sieve script when it changes
+  ansible.builtin.command: sievec /var/lib/dovecot/sieve/default.sieve
+  when:
+    - dovecot_sieve | bool
+    - dovecot_version is version('2.4', '>=')
+    - dovecot_default_sieve is changed
+  notify: Restart dovecot
+
 - name: Compile default sieve script
   ansible.builtin.command: sievec /var/lib/dovecot/sieve/default.sieve
   changed_when: false

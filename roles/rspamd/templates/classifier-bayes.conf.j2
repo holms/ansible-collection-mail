@@ -1,0 +1,6 @@
+# Managed by Ansible (holms.mail.rspamd).
+backend = "redis";
+{% if rspamd_bayes_autolearn | bool %}
+# Learn spam at >= 9.0 and ham at <= -0.5 without manual training.
+autolearn = [9.0, -0.5];
+{% endif %}

@@ -1,0 +1,6 @@
+# Managed by Ansible (holms.mail.rspamd).
+# Greylisting is active whenever redis is configured; whitelisted-network
+# and authenticated mail is never greylisted by rspamd itself.
+{% if not rspamd_greylisting | bool %}
+enabled = false;
+{% endif %}

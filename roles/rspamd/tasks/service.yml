@@ -1,0 +1,11 @@
+---
+- name: Validate rspamd configuration
+  ansible.builtin.command: rspamadm configtest
+  changed_when: false
+  register: rspamd_configtest
+
+- name: Enable and start rspamd
+  ansible.builtin.service:
+    name: rspamd
+    state: started
+    enabled: true

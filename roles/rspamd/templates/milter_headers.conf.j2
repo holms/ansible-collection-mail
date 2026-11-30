@@ -1,0 +1,16 @@
+# Managed by Ansible (holms.mail.rspamd).
+# Extended headers on scanned inbound mail: X-Spamd-Result with the full
+# symbol list, plus server/queue-id/action headers. The proxy worker adds
+# X-Spam: yes on its own when mail reaches the add_header action; the
+# dovecot sieve rule files such mail into Junk.
+extended_spam_headers = true;
+
+# Outbound (authenticated) mail gets an Authentication-Results header so
+# downstream receivers and debugging sessions can see the check results.
+authenticated_headers = ["authentication-results"];
+use = ["authentication-results", "x-spamd-result", "x-spam-status", "x-rspamd-server", "x-rspamd-queue-id", "spam-header"];
+
+# skip_local defaults to true upstream, which would suppress every scan
+# header on mail submitted from the host itself (local network, webmail,
+# containerised testing). Whitelist the same routines for local-origin mail.
+local_headers = ["authentication-results", "x-spamd-result", "x-spam-status", "x-rspamd-server", "x-rspamd-queue-id", "spam-header"];

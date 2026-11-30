@@ -48,7 +48,7 @@ See `defaults/main.yml` for the full annotated list.
 | `postfix_hostname` | `ansible_facts.fqdn` | MX hostname (HELO, banner, cert) |
 | `postfix_domain` | derived | Primary sending domain |
 | `postfix_tls_cert` | `selfsigned` | `selfsigned` / `letsencrypt` / `provided` |
-| `postfix_dkim_signer` | `opendkim` | `opendkim` / `none` |
+| `postfix_dkim_signer` | `opendkim` | `opendkim` / `rspamd` / `none` — `rspamd` points the milter at the rspamd proxy and leaves signing to the rspamd role |
 | `postfix_verify_dns` | `false` | Live-check published SPF/DKIM/DMARC/PTR |
 | `postfix_provider_lanes` | gmail/outlook/yahoo/icloud | Per-provider transport tuning |
 | `postfix_sending_ips` | `[]` | Extra IPs for multi-IP sending |

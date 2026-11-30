@@ -1,0 +1,25 @@
+---
+# rspamd's upstream repo requires EPEL for some dependencies on the EL
+# family (and CRB for transitive libraries), mirroring the postfix role.
+- name: Install EPEL repository
+  ansible.builtin.dnf:
+    name: epel-release
+    state: present
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - ansible_facts['distribution'] != 'Fedora'
+
+- name: Install rspamd and redis on the Debian family
+  ansible.builtin.apt:
+    name: [rspamd, redis-server]
+    state: present
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Install rspamd and redis on the Enterprise Linux family
+  ansible.builtin.dnf:
+    name: [rspamd, redis]
+    state: present
+    enablerepo: "epel,crb"
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - ansible_facts['distribution'] != 'Fedora'

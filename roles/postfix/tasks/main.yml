@@ -8,9 +8,13 @@
 - name: Configure TLS certificates
   ansible.builtin.include_tasks: tls.yml
 
-- name: Configure DKIM signing
+- name: Manage DKIM keys
   ansible.builtin.include_tasks: dkim.yml
   when: postfix_dkim_signer != 'none'
+
+- name: Configure OpenDKIM signing daemon
+  ansible.builtin.include_tasks: dkim_opendkim.yml
+  when: postfix_dkim_signer == 'opendkim'
 
 - name: Configure Postfix
   ansible.builtin.include_tasks: configure.yml

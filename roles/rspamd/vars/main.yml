@@ -1,0 +1,18 @@
+---
+# All platforms install rspamd from the upstream stable repository: distro
+# packages are ancient (Debian 12: 3.4) or absent (the whole RedHat
+# family). Fedora is unsupported: upstream publishes no fedora builds and
+# the centos-10 binaries need newer OpenSSL symbols than fedora 42 ships.
+
+rspamd_redis_package: "{{ 'redis-server' if ansible_facts['os_family'] == 'Debian' else 'redis' }}"
+rspamd_redis_service: "{{ 'redis-server' if ansible_facts['os_family'] == 'Debian' else 'redis' }}"
+
+# rspamd runs as this user; DKIM key copies must be readable by it.
+rspamd_user: _rspamd
+rspamd_group: _rspamd
+
+# DKIM key material shared with the postfix role: the postfix role
+# generates keys here regardless of signer; this role copies them into
+# rspamd-readable storage.
+rspamd_postfix_key_root: /etc/opendkim/keys
+rspamd_key_dir: /var/lib/rspamd/dkim

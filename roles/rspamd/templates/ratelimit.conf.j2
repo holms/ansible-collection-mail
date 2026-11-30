@@ -1,0 +1,12 @@
+# Managed by Ansible (holms.mail.rspamd).
+# Throttle outbound authenticated users: bulk injection happens locally and
+# is unaffected, but a compromised mailbox password cannot spray at full
+# wire speed. 10 messages per minute per user; the bucket key is
+# nil for unauthenticated mail, so inbound MX traffic is unaffected.
+{% if rspamd_ratelimit | bool %}
+rates {
+  user = "10 / 1min";
+}
+{% else %}
+enabled = false;
+{% endif %}

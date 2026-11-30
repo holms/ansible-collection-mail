@@ -1,0 +1,26 @@
+---
+# Fedora is unsupported: rspamd was retired from Fedora's own repositories,
+# upstream publishes no fedora builds, centos-10 binaries need OpenSSL
+# symbols newer than fedora 42 ships, and no community copr is trustworthy
+# enough for a production mail filter.
+- name: Fail on unsupported distributions
+  ansible.builtin.fail:
+    msg: >-
+      holms.mail.rspamd does not support {{ ansible_facts['distribution'] }}:
+      no trustworthy rspamd packages exist for it. Supported: Debian 12/13,
+      Ubuntu 24.04, Rocky Linux 9/10.
+  when:
+    - ansible_facts['distribution'] == 'Fedora'
+      or (ansible_facts['os_family'] == 'Debian' and ansible_facts['distribution'] not in ['Debian', 'Ubuntu'])
+      or (ansible_facts['os_family'] == 'RedHat' and ansible_facts['distribution_major_version'] not in ['8', '9', '10'])
+
+- name: Validate controller password
+  ansible.builtin.assert:
+    that:
+      - rspamd_controller_password | length > 0
+    fail_msg: >-
+      rspamd_controller_password is required when rspamd_controller_enable is
+      true; the controller is exposed on all interfaces and must not run
+      passwordless. Store the password in Ansible Vault.
+    quiet: true
+  when: rspamd_controller_enable | bool

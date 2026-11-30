@@ -1,0 +1,41 @@
+---
+# Spam filtering policy.
+# Greylisting delays first-time senders scoring above the greylist
+# threshold; ratelimit throttles abusive senders; bayes learns from
+# autolearned high/low scoring mail. All three need redis, which the role
+# installs and manages locally.
+rspamd_greylisting: true
+rspamd_ratelimit: true
+rspamd_bayes_autolearn: true
+
+# Reject spam at SMTP time above this score. Between the header action
+# (default 6) and this, mail is accepted with X-Spam headers and the
+# dovecot sieve rule files it into Junk. GTUBE-pattern mail scores far
+# above any reject threshold.
+rspamd_reject_score: 15
+
+# Controller worker (web UI + REST API). Password is mandatory when
+# enabled; store it in Ansible Vault like mailbox passwords.
+rspamd_controller_enable: true
+rspamd_controller_password: ""
+rspamd_controller_bind: "*:11334"
+
+# ClamAV integration. The role wires the antivirus module to the local
+# clamd socket but does not install or enable clamav unless asked: the
+# signature database costs 1GB+ RAM.
+rspamd_antivirus: false
+
+# DKIM signing. Domains and selectors default to the postfix role's
+# variables; keys are copied from the postfix role's key storage.
+rspamd_dkim_signing: true
+
+# Redis cache sizing.
+rspamd_redis_maxmemory: 256mb
+
+# Open the controller port in firewalld when it is running.
+rspamd_manage_firewall: true
+
+# Metric action thresholds (rspamd score → action mapping).
+rspamd_actions:
+  reject: 15
+  add_header: 6

@@ -1,0 +1,18 @@
+# Managed by Ansible (holms.mail.rspamd).
+# Sign outbound mail for authenticated users and locally injected mail.
+# Keys are the same RSA keys the postfix role generates for opendkim,
+# copied into rspamd-readable storage — one keyring, one set of DNS
+# records, regardless of which daemon signs.
+sign_authenticated = true;
+sign_local = true;
+use_domain = "header";
+allow_envfrom_empty = true;
+
+{% for d in rspamd_effective_dkim_domains %}
+domain {
+  {{ d.domain }} {
+    path = "{{ rspamd_key_dir }}/{{ d.domain }}.{{ d.selector }}.key";
+    selector = "{{ d.selector }}";
+  }
+}
+{% endfor %}
