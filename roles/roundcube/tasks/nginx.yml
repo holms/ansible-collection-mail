@@ -1,0 +1,35 @@
+---
+- name: Deploy the roundcube nginx vhost on Debian
+  ansible.builtin.template:
+    src: nginx-roundcube.conf.j2
+    dest: /etc/nginx/sites-available/roundcube
+    owner: root
+    group: root
+    mode: "0644"
+  when: ansible_facts['os_family'] == 'Debian'
+  notify: Restart nginx
+
+- name: Enable the roundcube vhost on Debian
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/roundcube
+    dest: /etc/nginx/sites-enabled/roundcube
+    state: link
+  when: ansible_facts['os_family'] == 'Debian'
+  notify: Restart nginx
+
+- name: Remove the stock Debian default vhost
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  when: ansible_facts['os_family'] == 'Debian'
+  notify: Restart nginx
+
+- name: Deploy the roundcube nginx vhost on the EL family
+  ansible.builtin.template:
+    src: nginx-roundcube.conf.j2
+    dest: /etc/nginx/conf.d/roundcube.conf
+    owner: root
+    group: root
+    mode: "0644"
+  when: ansible_facts['os_family'] == 'RedHat'
+  notify: Restart nginx

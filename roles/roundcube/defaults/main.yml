@@ -1,0 +1,48 @@
+---
+# Roundcube release to install. The complete tarball ships all php/js
+# dependencies, so no composer step is needed.
+roundcube_version: "1.7.7"
+roundcube_sha256: "cc9358a27cda7b3e62c4b6758897bc0f132fe58420d02b2e842be7e10a1dd3fb"
+
+# Web exposure. The vhost reuses the postfix role's TLS certificate, so
+# webmail lives on the same hostname as the mail server by default.
+roundcube_server_name: "{{ postfix_hostname | default(ansible_facts['fqdn']) }}"
+roundcube_http_redirect: true
+
+# TLS reuses the postfix role's certificate copies; nginx reads the key as
+# root before dropping privileges, so the root:postfix key file is fine.
+roundcube_tls_cert_file: "/etc/postfix/tls/{{ postfix_hostname | default(ansible_facts['fqdn']) }}/fullchain.pem"
+roundcube_tls_key_file: "/etc/postfix/tls/{{ postfix_hostname | default(ansible_facts['fqdn']) }}/privkey.pem"
+
+# ACME webroot must match the postfix role so renewals keep working with
+# nginx installed (the balancer pattern: webroot when nginx is present).
+roundcube_acme_webroot: "{{ postfix_acme_webroot | default('/var/lib/acme') }}"
+
+# Web process identity: Debian runs nginx as www-data, EL as nginx.
+roundcube_web_user: "{{ 'www-data' if ansible_facts['os_family'] == 'Debian' else 'nginx' }}"
+roundcube_web_group: "{{ 'www-data' if ansible_facts['os_family'] == 'Debian' else 'nginx' }}"
+
+# Integration endpoints — all local in the standard holms.mail layout.
+roundcube_imap_host: "ssl://localhost:993"
+roundcube_smtp_host: "tls://localhost:587"
+roundcube_smtp_port: 587
+roundcube_managesieve_host: "tls://localhost"
+roundcube_managesieve_port: 4190
+
+# Peer verification is off by default because the endpoints are localhost
+# and the certificate is for the public hostname, not 'localhost'.
+roundcube_verify_peer: false
+
+# Database: sqlite keeps webmail state zero-maintenance; mysql/pgsql DSNs
+# can be supplied for larger installs.
+roundcube_db_dsn: "sqlite:////var/lib/roundcube/roundcube.sqlite?mode=0646"
+
+# Plugins beyond the defaults; managesieve is always included so users can
+# edit the sieve rules the dovecot role enforces.
+roundcube_plugins:
+  - archive
+  - zipdownload
+  - managesieve
+
+roundcube_product_name: "Webmail"
+roundcube_manage_firewall: true

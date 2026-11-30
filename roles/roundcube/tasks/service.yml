@@ -1,0 +1,12 @@
+---
+- name: Enable and start php-fpm
+  ansible.builtin.service:
+    name: "{{ roundcube_php_fpm_service }}"
+    state: started
+    enabled: true
+
+- name: Enable and start nginx
+  ansible.builtin.service:
+    name: nginx
+    state: started
+    enabled: true

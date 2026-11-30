@@ -1,0 +1,54 @@
+---
+# PHP >= 8.1 is required by roundcube 1.7. Everywhere except EL9 the distro
+# default php-fpm is new enough; EL9 defaults to 8.0, so its module stream
+# is switched to 8.3 first.
+- name: Enable the php 8.3 module stream on EL9
+  ansible.builtin.command: dnf module enable -y php:8.3
+  changed_when: true
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - ansible_facts['distribution_major_version'] | int == 9
+
+- name: Install php and nginx on the Debian family
+  ansible.builtin.apt:
+    name: "{{ roundcube_php_packages + ['nginx'] }}"
+    state: present
+    update_cache: true
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Install php and nginx on the Enterprise Linux family
+  ansible.builtin.dnf:
+    name: "{{ roundcube_php_packages + ['nginx'] }}"
+    state: present
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - ansible_facts['distribution'] != 'Fedora'
+
+- name: Install php and nginx on Fedora
+  ansible.builtin.dnf:
+    name: "{{ roundcube_php_packages + ['nginx'] }}"
+    state: present
+  when: ansible_facts['distribution'] == 'Fedora'
+
+# The php-fpm layout differs: Debian versions paths and service names by
+# php release while EL uses fixed ones. Discover both from the live system
+# rather than hardcoding a distro-version matrix.
+- name: Discover the php-fpm pool configuration path on Debian
+  ansible.builtin.find:
+    paths: /etc/php
+    patterns: pool.d
+    recurse: true
+    file_type: directory
+  register: roundcube_pool_find
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Gather service facts for php-fpm discovery
+  ansible.builtin.service_facts:
+
+- name: Set php-fpm layout facts
+  ansible.builtin.set_fact:
+    roundcube_pool_conf: "{{ '/etc/php-fpm.d/www.conf' if ansible_facts['os_family'] == 'RedHat' else roundcube_pool_find.files[0].path + '/www.conf' }}"
+    roundcube_php_fpm_service: "{{ php_fpm_service_name }}"
+  vars:
+    php_fpm_service_name: >-
+      {{ ansible_facts.services.keys() | select('match', '^php[0-9.]*-?fpm\.service$') | list | first | default('php-fpm') | regex_replace('\.service$', '') }}

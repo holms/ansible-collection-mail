@@ -1,0 +1,39 @@
+---
+- name: Validate role input
+  ansible.builtin.include_tasks: validate.yml
+
+- name: Install php and nginx
+  ansible.builtin.include_tasks: install.yml
+
+- name: Download and extract roundcube
+  ansible.builtin.include_tasks: download.yml
+
+- name: Configure php-fpm
+  ansible.builtin.include_tasks: phpfpm.yml
+
+- name: Configure roundcube
+  ansible.builtin.include_tasks: configure.yml
+
+- name: Configure nginx
+  ansible.builtin.include_tasks: nginx.yml
+
+- name: Start services
+  ansible.builtin.include_tasks: service.yml
+
+- name: Apply pending configuration reloads
+  ansible.builtin.meta: flush_handlers
+
+- name: Gather service facts for firewalld integration
+  ansible.builtin.service_facts:
+
+- name: Open web ports in firewalld
+  ansible.posix.firewalld:
+    service: "{{ item }}"
+    permanent: true
+    state: enabled
+    immediate: true
+  loop: [http, https]
+  when:
+    - roundcube_manage_firewall | bool
+    - ansible_facts.services['firewalld.service'] is defined
+    - ansible_facts.services['firewalld.service']['state'] == 'running'

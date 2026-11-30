@@ -1,0 +1,41 @@
+<?php
+// Managed by Ansible (holms.mail.roundcube).
+$config = [];
+
+// Database — sqlite by default, zero maintenance.
+$config['db_dsnw'] = '{{ roundcube_db_dsn }}';
+
+// IMAP/SMTP: the holms.mail platform is on localhost. Peer verification is
+// off because the certificate belongs to the public hostname, not localhost;
+// traffic never leaves the host.
+$config['default_host'] = '{{ roundcube_imap_host }}';
+$config['smtp_host'] = '{{ roundcube_smtp_host }}';
+$config['smtp_port'] = {{ roundcube_smtp_port }};
+$config['smtp_user'] = '%u';
+$config['smtp_pass'] = '%p';
+{% if not roundcube_verify_peer | bool %}
+$config['imap_conn_options'] = ['ssl' => ['verify_peer' => false, 'verify_peer_name' => false]];
+$config['smtp_conn_options'] = ['ssl' => ['verify_peer' => false, 'verify_peer_name' => false]];
+{% endif %}
+
+// Session encryption key — generated once on the target, convergent.
+$config['des_key'] = '{{ roundcube_des_key }}';
+
+$config['product_name'] = '{{ roundcube_product_name }}';
+$config['plugins'] = {{ roundcube_plugins | to_json }};
+$config['skin'] = 'elastic';
+$config['log_driver'] = 'file';
+$config['log_dir'] = '/var/log/roundcube/';
+$config['temp_dir'] = '/var/lib/roundcube/temp/';
+
+// managesieve: user filter rules against the dovecot role's server.
+$config['managesieve_host'] = '{{ roundcube_managesieve_host }}';
+$config['managesieve_port'] = {{ roundcube_managesieve_port }};
+$config['managesieve_conn_options'] = ['ssl' => ['verify_peer' => false, 'verify_peer_name' => false]];
+
+// Security hardening.
+$config['use_https'] = true;
+$config['force_https'] = true;
+$config['session_cookie_secure'] = true;
+$config['ip_check'] = true;
+$config['referer_check'] = true;

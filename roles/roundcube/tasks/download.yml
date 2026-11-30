@@ -1,0 +1,36 @@
+---
+# The complete tarball bundles all dependencies; the pinned sha256 of the
+# upstream release is the supply-chain verification.
+- name: Download the roundcube release tarball
+  ansible.builtin.get_url:
+    url: "https://github.com/roundcube/roundcubemail/releases/download/{{ roundcube_version }}/roundcubemail-{{ roundcube_version }}-complete.tar.gz"
+    dest: "/tmp/roundcubemail-{{ roundcube_version }}-complete.tar.gz"
+    checksum: "sha256:{{ roundcube_sha256 }}"
+    mode: "0644"
+  register: roundcube_tarball
+
+- name: Extract roundcube
+  ansible.builtin.unarchive:
+    src: "/tmp/roundcubemail-{{ roundcube_version }}-complete.tar.gz"
+    dest: /opt
+    remote_src: true
+    creates: "/opt/roundcubemail-{{ roundcube_version }}"
+  notify: Restart php-fpm
+
+- name: Link the current roundcube release
+  ansible.builtin.file:
+    src: "/opt/roundcubemail-{{ roundcube_version }}"
+    dest: /opt/roundcube
+    state: link
+  notify: Restart php-fpm
+
+- name: Create roundcube state directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ roundcube_web_user }}"
+    group: "{{ roundcube_web_group }}"
+    mode: "0750"
+  loop:
+    - /var/lib/roundcube
+    - /var/log/roundcube

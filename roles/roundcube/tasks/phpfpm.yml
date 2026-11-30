@@ -1,0 +1,12 @@
+---
+# One consistent upstream for nginx everywhere: php-fpm on 127.0.0.1:9000,
+# running as the nginx user. Replaces the stock pool wholesale — the stock
+# file is distro boilerplate, not operator configuration.
+- name: Deploy the php-fpm pool configuration
+  ansible.builtin.template:
+    src: www.conf.j2
+    dest: "{{ roundcube_pool_conf }}"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart php-fpm

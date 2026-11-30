@@ -1,0 +1,16 @@
+; Managed by Ansible (holms.mail.roundcube).
+; php-fpm pool for roundcube — tcp on localhost so nginx upstream config is
+; identical on every platform.
+[www]
+user = {{ roundcube_web_user }}
+group = {{ roundcube_web_group }}
+listen = 127.0.0.1:9000
+listen.owner = {{ roundcube_web_user }}
+listen.group = {{ roundcube_web_group }}
+pm = dynamic
+pm.max_children = 20
+pm.start_servers = 2
+pm.min_spare_servers = 1
+pm.max_spare_servers = 4
+php_admin_value[error_log] = /var/log/roundcube/php-fpm-error.log
+php_admin_flag[log_errors] = on

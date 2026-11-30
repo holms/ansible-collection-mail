@@ -1,0 +1,51 @@
+---
+# des_key must be stable across runs but is a per-install secret: generate
+# once on the target, persist root-only, reuse forever.
+- name: Read existing des_key state
+  ansible.builtin.slurp:
+    src: /etc/roundcube/des-key
+  register: roundcube_des_key_file
+  failed_when: false
+
+- name: Generate des_key on first install
+  ansible.builtin.shell: |
+    set -o pipefail
+    mkdir -p /etc/roundcube
+    openssl rand -base64 21 | tr -d '\n' > /etc/roundcube/des-key
+    chmod 600 /etc/roundcube/des-key
+  args:
+    executable: /bin/bash
+    creates: /etc/roundcube/des-key
+  changed_when: true
+
+- name: Read des_key
+  ansible.builtin.slurp:
+    src: /etc/roundcube/des-key
+  register: roundcube_des_key_read
+  when: roundcube_des_key_file.content is not defined
+
+- name: Resolve des_key fact
+  ansible.builtin.set_fact:
+    roundcube_des_key: "{{ (roundcube_des_key_file.content | default(roundcube_des_key_read.content)) | b64decode | trim }}"
+
+- name: Deploy roundcube configuration
+  ansible.builtin.template:
+    src: config.inc.php.j2
+    dest: /opt/roundcube/config/config.inc.php
+    owner: "{{ roundcube_web_user }}"
+    group: "{{ roundcube_web_group }}"
+    mode: "0640"
+  notify: Restart php-fpm
+
+# Roundcube ships its schema migrations; initdb.sh creates or updates the
+# database idempotently (- it errors only when the schema is already current,
+# hence the rc tolerance pattern below).
+- name: Initialize the roundcube database
+  ansible.builtin.command: bin/initdb.sh
+  args:
+    chdir: /opt/roundcube
+  environment:
+    RCMAIL_CONFIG_DIR: /opt/roundcube/config
+  register: roundcube_initdb
+  changed_when: roundcube_initdb.rc == 0
+  failed_when: roundcube_initdb.rc not in [0, 1]
