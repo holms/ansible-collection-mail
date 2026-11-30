@@ -142,6 +142,14 @@
     - postfix_tls_cert == 'letsencrypt'
     - not postfix_letsencrypt_cert_present.stat.exists
 
+# The pre-issuance stat above is stale by now: re-check so first-run copies
+# happen in the same converge instead of the next one.
+- name: Re-check certificate presence after issuance
+  ansible.builtin.stat:
+    path: "/etc/letsencrypt/live/{{ postfix_hostname }}/fullchain.pem"
+  register: postfix_letsencrypt_cert_present
+  when: postfix_tls_cert == 'letsencrypt'
+
 # Idempotent initial sync; renewals are handled by the deploy hook.
 - name: Copy issued certificate into postfix TLS directory
   ansible.builtin.copy:
