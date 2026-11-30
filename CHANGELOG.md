@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.0.0 — unreleased
+## v1.0.0 — 2026-11-30
 
 Complete rewrite of the 2014/2019 `ansible-postfix` role as the Ansible
 collection `holms.mail`. All variable names, the SASL backend and the
