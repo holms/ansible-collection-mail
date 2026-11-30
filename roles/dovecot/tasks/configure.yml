@@ -93,6 +93,36 @@
     - dovecot_sieve | bool
     - dovecot_default_sieve is changed
 
+- name: Gather service facts for firewalld integration
+  ansible.builtin.service_facts:
+
+# firewalld ships imaps/imap/pop3s; managesieve goes by port directly.
+- name: Allow IMAP services in firewalld
+  ansible.posix.firewalld:
+    service: "{{ item }}"
+    permanent: true
+    state: enabled
+    immediate: true
+  loop: "{{ dovecot_firewalld_services }}"
+  loop_control:
+    label: "{{ item }}"
+  when:
+    - dovecot_manage_firewall | bool
+    - ansible_facts.services['firewalld.service'] is defined
+    - ansible_facts.services['firewalld.service']['state'] == 'running'
+
+- name: Allow managesieve port in firewalld
+  ansible.posix.firewalld:
+    port: 4190/tcp
+    permanent: true
+    state: enabled
+    immediate: true
+  when:
+    - dovecot_manage_firewall | bool
+    - dovecot_sieve | bool
+    - ansible_facts.services['firewalld.service'] is defined
+    - ansible_facts.services['firewalld.service']['state'] == 'running'
+
 - name: Validate dovecot configuration
   ansible.builtin.command: doveconf -n
   changed_when: false

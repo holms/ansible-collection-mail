@@ -1,6 +1,6 @@
 namespace: holms
 name: mail
-version: 1.1.0
+version: 1.1.1
 readme: README.md
 authors:
   - Roman Gorodeckij <holms@holms.lt>

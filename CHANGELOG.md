@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.1.1 — 2026-11-30
+
+### Fixed — `holms.mail.dovecot`
+
+- VERP bounces were silently discarded with `postfix_dovecot_lmtp: true`:
+  postfix accepted `bounces@<domain>` from the virtual mailbox map but
+  Dovecot had no such user, so LMTP rejected the delivery and the double
+  bounce was dropped. The role now creates the bounces mailbox automatically
+  as a locked account (`*` can never match a password comparison) whenever
+  `postfix_bounce_domain` is set, and `recipient_delimiter = +` is
+  configured so `bounces+user=domain@` resolves. Covered by an end-to-end
+  VERP delivery test plus a negative login test for the locked account.
+
+### Added — `holms.mail.dovecot`
+
+- firewalld integration: imaps (993) and managesieve (4190/tcp) are opened
+  when firewalld is running, controlled by `dovecot_manage_firewall`
+- Molecule coverage for managesieve: greeting, STARTTLS capability and a
+  real PLAIN login over TLS on port 4190
+
 ## v1.1.0 — 2026-11-30
 
 ### Added — `holms.mail.dovecot` (new role)

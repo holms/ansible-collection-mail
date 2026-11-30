@@ -27,3 +27,7 @@ dovecot_mailbox_base: /var/vmail
 
 # Junk folder name used by the default sieve rule.
 dovecot_junk_folder: Junk
+
+# Open IMAP/managesieve ports when firewalld is running. With holms.nftables
+# or another firewall, allow 993 (and 4190 for managesieve) yourself.
+dovecot_manage_firewall: true

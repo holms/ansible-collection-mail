@@ -115,27 +115,6 @@
           - dovecot_imap_session.stdout is search('Junk')
         fail_msg: "IMAP session failed:\n{{ dovecot_imap_session.stdout }}"
 
-    # Bad password must be rejected.
-    - name: IMAP login with wrong password
-      ansible.builtin.shell: |
-        set -o pipefail
-        {
-          printf 'b1 LOGIN alice@example.test wrong-password\r\n'
-          sleep 1
-          printf 'b2 LOGOUT\r\n'
-          sleep 1
-        } | openssl s_client -connect 127.0.0.1:993 -quiet 2>/dev/null || true
-      args:
-        executable: /bin/bash
-      register: dovecot_imap_badlogin
-      changed_when: false
-
-    - name: Assert bad login rejected
-      ansible.builtin.assert:
-        that:
-          - dovecot_imap_badlogin.stdout is search('b1 (NO|BAD)')
-          - dovecot_imap_badlogin.stdout is not search('b1 OK')
-
     # DKIM signing still applies on the authenticated path.
     - name: Read delivered mail
       ansible.builtin.slurp:
@@ -148,3 +127,144 @@
           - dovecot_delivered_mail.content | b64decode is search('DKIM-Signature:')
           - dovecot_delivered_mail.content | b64decode is search('d=example.test')
         fail_msg: "Delivered mail missing DKIM signature:\n{{ dovecot_delivered_mail.content | b64decode }}"
+    # VERP bounces: postfix accepts bounces+detail@ and must deliver through
+    # LMTP into the locked bounces mailbox created by the dovecot role.
+    - name: Send a VERP-style bounce
+      ansible.builtin.command: >-
+        swaks --server 127.0.0.1:25
+        --helo mx.example.test
+        --from mailer-daemon@example.test
+        --to bounces+user=example.com@example.test
+        --header "Subject: molecule-verp-test" --body "bounce body"
+        --timeout 15
+      register: dovecot_verp_send
+      changed_when: false
+
+    - name: Assert VERP bounce accepted
+      ansible.builtin.assert:
+        that:
+          - dovecot_verp_send.stdout is search('250.*queued|250 2\.0\.0')
+        fail_msg: "VERP bounce was not accepted:\n{{ dovecot_verp_send.stdout }}"
+
+    - name: Wait for VERP delivery to the bounces Maildir
+      ansible.builtin.shell: |
+        set -o pipefail
+        f=$(ls /var/vmail/example.test/bounces/mail/new/* /var/vmail/example.test/bounces/mail/.INBOX/new/* 2>/dev/null | head -1)
+        echo "$f"
+        test -n "$f"
+      args:
+        executable: /bin/bash
+      register: dovecot_bounces_mail
+      changed_when: false
+      retries: 10
+      delay: 2
+      until: dovecot_bounces_mail.stdout | length > 0
+
+    # The locked bounces account must not be usable for login.
+    # Managesieve: greeting, STARTTLS capability, then real login over TLS.
+    - name: Probe managesieve on port 4190
+      ansible.builtin.shell: |
+        python3 - <<'PYEOF'
+        import socket, ssl, base64, sys
+
+        def read_greeting(f):
+            caps = ""
+            while True:
+                line = f.readline().decode(errors="replace")
+                if not line or line.startswith("OK"):
+                    break
+                caps += line
+            return caps
+
+        try:
+            s = socket.create_connection(("127.0.0.1", 4190), timeout=15)
+            f = s.makefile("rb")
+            caps = read_greeting(f)
+            if '"STARTTLS"' not in caps:
+                print("NO-STARTTLS-CAPABILITY")
+                sys.exit(0)
+            s.sendall(b"STARTTLS\r\n")
+            f.readline()
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            s = ctx.wrap_socket(s)
+            f = s.makefile("rb")
+            read_greeting(f)  # post-TLS capability greeting
+            token = base64.b64encode(b"\0alice@example.test\0molecule-test-password-alice").decode()
+            s.sendall(b'AUTHENTICATE "PLAIN" "' + token.encode() + b'"\r\n')
+            print(f.readline().decode(errors="replace").strip())
+        except Exception as exc:
+            print("PROBE-ERROR:", repr(exc))
+        PYEOF
+      args:
+        executable: /bin/bash
+      register: dovecot_managesieve_probe
+      changed_when: false
+
+    - name: Assert managesieve login succeeds over TLS
+      ansible.builtin.assert:
+        that:
+          - dovecot_managesieve_probe.stdout is search('^OK')
+        fail_msg: "Managesieve probe failed:\n{{ dovecot_managesieve_probe.stdout }}"
+
+    # Negative authentication tests. These MUST run last: failed logins make
+    # dovecot's anvil penalty accumulate for the source IP, delaying all later
+    # authentication (even successful) by seconds — positive tests above would
+    # flake against their timeouts if they ran after a failure. Blocking reads
+    # with generous timeouts are used for the same reason.
+    - name: IMAP login with wrong password
+      ansible.builtin.shell: |
+        python3 - <<'PYEOF'
+        import socket, ssl
+        try:
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            s = ctx.wrap_socket(socket.create_connection(("127.0.0.1", 993), timeout=30))
+            s.settimeout(30)
+            f = s.makefile("rb")
+            f.readline()  # greeting
+            s.sendall(b"b1 LOGIN alice@example.test wrong-password\r\n")
+            print(f.readline().decode(errors="replace").strip())
+        except Exception as exc:
+            print("PROBE-ERROR:", repr(exc))
+        PYEOF
+      args:
+        executable: /bin/bash
+      register: dovecot_imap_badlogin
+      changed_when: false
+
+    - name: Assert bad login rejected
+      ansible.builtin.assert:
+        that:
+          - dovecot_imap_badlogin.stdout is search('^b1 (NO|BAD)')
+        fail_msg: "Bad password probe unexpected output:\n{{ dovecot_imap_badlogin.stdout }}"
+
+    - name: IMAP login as the bounces user
+      ansible.builtin.shell: |
+        python3 - <<'PYEOF'
+        import socket, ssl
+        try:
+            ctx = ssl.create_default_context()
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            s = ctx.wrap_socket(socket.create_connection(("127.0.0.1", 993), timeout=30))
+            s.settimeout(30)
+            f = s.makefile("rb")
+            f.readline()  # greeting
+            s.sendall(b"c1 LOGIN bounces@example.test anything\r\n")
+            print(f.readline().decode(errors="replace").strip())
+        except Exception as exc:
+            print("PROBE-ERROR:", repr(exc))
+        PYEOF
+      args:
+        executable: /bin/bash
+      register: dovecot_bounces_login
+      changed_when: false
+
+    - name: Assert bounces login rejected
+      ansible.builtin.assert:
+        that:
+          - dovecot_bounces_login.stdout is search('^c1 (NO|BAD)')
+        fail_msg: "Locked bounces account probe unexpected output:\n{{ dovecot_bounces_login.stdout }}"

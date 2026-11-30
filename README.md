@@ -1,6 +1,7 @@
 # holms.mail — complete mail platform for Ansible
 
 ![CI](https://github.com/holms/ansible-collection-mail/actions/workflows/ci.yml/badge.svg)
+[![Ansible Galaxy](https://img.shields.io/badge/galaxy-holms.mail-blue)](https://galaxy.ansible.com/ui/repo/published/holms/mail)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 An Ansible collection that turns a fresh VM into a mail platform built for
@@ -44,8 +45,52 @@ open-relay-tested mail server that meets the 2024+ Gmail/Yahoo bulk sender
 requirements.
 
 Send mail from applications on the same machine by injecting locally
-(port 25 on loopback or the `sendmail` binary). Remote authenticated
-submission arrives with the dovecot role in v1.1.
+(port 25 on loopback or the `sendmail` binary). For remote authenticated
+submission and mailboxes, add the dovecot role below.
+
+## Quick start — full mail server with mailboxes
+
+```yaml
+# playbook.yml
+- hosts: mailserver
+  roles:
+    - role: holms.mail.postfix
+      postfix_hostname: mx.example.com
+      postfix_domain: example.com
+      postfix_dovecot_lmtp: true
+
+    - role: holms.mail.dovecot
+      dovecot_users:
+        - name: alice@example.com
+          password: "{{ vault_alice_password }}"
+```
+
+One user database now drives everything: alice logs into IMAPS on 993 and
+authenticated SMTP submission on 587/465 with the same credentials, and mail
+for alice@example.com is delivered by Dovecot LMTP into
+`/var/vmail/example.com/alice`. Passwords belong in Ansible Vault; they are
+stored as SHA512-CRYPT hashes and never logged.
+
+## Roadmap
+
+The collection grows one role per release; every role is tested on Debian
+12/13, Ubuntu 24.04, Rocky Linux 9/10 and Fedora 42 before it ships.
+
+- **v1.2 — `holms.mail.rspamd`**: inbound spam and virus filtering in front
+  of the mailbox delivery, greylisting, rate limiting, plus the spam-to-Junk
+  Sieve rule activation. DKIM signing may move here from OpenDKIM (rspamd
+  signs and authenticates with one keyring).
+- **v1.3 — `holms.mail.roundcube`**: webmail speaking IMAP/SMTP to the local
+  server, with the managesieve plugin for user filter rules.
+- **v1.4 — `holms.mail.listmonk`**: newsletter management — campaigns, list
+  segmentation, templates, one-click unsubscribe (RFC 8058) — handing mail to
+  the local postfix without authentication, plus an end-to-end Molecule
+  scenario that exercises the whole stack.
+
+After each phase the server should be a complete answer to "how do I send a
+million newsletters without landing in spam": authenticated and rate-limited
+outbound, filtered inbound, webmail for humans, and bounce-driven list
+hygiene feeding back into the newsletter app.
 
 ## What the postfix role does
 

@@ -7,3 +7,10 @@ dovecot_debian_packages: >-
 dovecot_redhat_packages: >-
   {{ ['dovecot']
      + (['dovecot-pigeonhole'] if dovecot_sieve | bool else []) }}
+
+# Services opened in firewalld. managesieve does have a firewalld service
+# definition in recent versions, but the raw port rule works everywhere.
+dovecot_firewalld_services: >-
+  {{ ['imaps']
+     + (['imap'] if dovecot_imap_starttls | bool else [])
+     + (['pop3', 'pop3s'] if dovecot_pop3 | bool else []) }}

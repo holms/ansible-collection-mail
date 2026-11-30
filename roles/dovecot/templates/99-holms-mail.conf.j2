@@ -25,6 +25,10 @@ ssl_min_protocol = TLSv1.2
 auth_allow_cleartext = no
 auth_mechanisms = plain login
 
+# user+detail addressing: postfix strips the detail for its own lookups and
+# forwards the full recipient, so dovecot must strip it the same way.
+recipient_delimiter = +
+
 mail_driver = maildir
 mail_home = {{ dovecot_mailbox_base }}/%{user | domain}/%{user | username}
 mail_path = %{home}/mail
@@ -110,6 +114,9 @@ ssl_prefer_server_ciphers = yes
 # Cleartext passwords only over TLS.
 disable_plaintext_auth = yes
 auth_mechanisms = plain login
+
+# user+detail addressing, same as postfix recipient_delimiter.
+recipient_delimiter = +
 
 mail_location = maildir:~/mail
 mail_privileged_group = mail

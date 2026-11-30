@@ -2,3 +2,10 @@
 {% for h in dovecot_password_hashes.results %}
 {{ h.item.name }}:{SHA512-CRYPT}{{ h.stdout }}
 {% endfor %}
+{% if postfix_bounce_domain | default('') | length > 0 and
+      'bounces@' + postfix_bounce_domain not in (dovecot_users | map(attribute='name') | list) %}
+{# VERP bounces must be deliverable through LMTP, but nobody may log in as
+   this user: '*' can never match a SHA512-CRYPT comparison, so the account
+   is effectively locked while the userdb existence check passes. #}
+bounces@{{ postfix_bounce_domain }}:{SHA512-CRYPT}*
+{% endif %}

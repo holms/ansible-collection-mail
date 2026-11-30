@@ -17,6 +17,11 @@ collection.
 - TLS mandatory, TLS 1.2 minimum; reuses the postfix role's certificates
 - Dovecot 2.3 and 2.4 both supported (separate setting names handled
   automatically)
+- VERP bounce handling: when the postfix role's `postfix_bounce_domain` is
+  set, a locked `bounces@<domain>` mailbox is created automatically so
+  bounced mail is never dropped at LMTP delivery; `recipient_delimiter = +`
+  resolves `bounces+user=domain@` to it
+- firewalld integration on RedHat-family systems
 - Sieve server-side filtering with a default spam-to-Junk rule;
   Drafts/Junk/Sent/Trash auto-created
 - POP3 off by default
@@ -47,6 +52,7 @@ collection.
 | `dovecot_imap_starttls` | `false` | Also listen on 143 with STARTTLS |
 | `dovecot_pop3` | `false` | Enable POP3 |
 | `dovecot_sieve` | `true` | Sieve filtering + spam-to-Junk rule |
+| `dovecot_manage_firewall` | `true` | Open 993/4190 in firewalld when it is running |
 | `postfix_dovecot_lmtp` | `false` | (postfix role) deliver mailboxes via Dovecot LMTP |
 
 ## Platforms
