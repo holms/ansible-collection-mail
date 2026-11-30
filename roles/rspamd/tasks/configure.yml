@@ -49,7 +49,7 @@
   ansible.builtin.shell: |
     rspamadm pw -p '{{ rspamd_controller_password }}' > /etc/rspamd/.controller-pw.hash
     chmod 600 /etc/rspamd/.controller-pw.hash
-    printf '%s' '{{ rspamd_controller_checksum.stdout }}' > /etc/rspamd/.controller-pw.sha256
+    printf '%s\n' '{{ rspamd_controller_checksum.stdout | trim }}' > /etc/rspamd/.controller-pw.sha256
     chmod 600 /etc/rspamd/.controller-pw.sha256
   args:
     executable: /bin/bash
@@ -57,7 +57,7 @@
     - rspamd_controller_enable | bool
     - >-
       rspamd_controller_state.stdout_lines | length < 2 or
-      rspamd_controller_state.stdout_lines[0] != rspamd_controller_checksum.stdout
+      rspamd_controller_state.stdout_lines[0] != (rspamd_controller_checksum.stdout | trim)
   register: rspamd_controller_rehash
   no_log: true
 
