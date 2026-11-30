@@ -7,6 +7,13 @@
   register: roundcube_des_key_file
   failed_when: false
 
+# 'creates' in the command module is only a module-level pseudo-skip —
+# changed_when still evaluates — so the gate must be a real 'when' skip.
+- name: Stat the des_key file
+  ansible.builtin.stat:
+    path: /etc/roundcube/des-key
+  register: roundcube_des_key_stat
+
 - name: Generate des_key on first install
   ansible.builtin.shell: |
     set -o pipefail
@@ -15,8 +22,8 @@
     chmod 600 /etc/roundcube/des-key
   args:
     executable: /bin/bash
-    creates: /etc/roundcube/des-key
   changed_when: true
+  when: not roundcube_des_key_stat.stat.exists
 
 - name: Read des_key
   ansible.builtin.slurp:
