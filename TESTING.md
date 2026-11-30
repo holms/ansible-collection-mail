@@ -123,6 +123,10 @@ scenarios across all six platforms. Merging requires the full matrix.
   local IPs unless the routine is whitelisted in `local_headers`. All
   containerised test injection is local — without the whitelist, scans
   happen (visible in rspamd.log) but headers never appear.
+- **Flagged spam carries `X-Spam: Yes` (capital) plus `Deliver-To: Junk`**
+  — the 4.x spam-header routine emits both. Sieve `:is` comparisons use the
+  i;ascii-casemap comparator (case-insensitive ASCII) so filing works either
+  way, but regex assertions in verify playbooks ARE case-sensitive.
 - **`X-Spam: yes` comes from the `spam-header` routine** and only fires at
   the add_header action or above. `X-Spamd-Result`/`X-Spam-Status` are
   separate routines.

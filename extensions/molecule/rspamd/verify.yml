@@ -115,7 +115,8 @@
     # Inbound ham: realistic headers keep the score under the greylist
     # threshold; must be scanned, accepted and delivered to the INBOX.
     # Clean control mail: python-crafted with proper charset, FQDN
-    # message-id and single copies of every unique header. Scores below the
+    # message-id, MIME-Version (its absence costs +2.0) and single copies
+    # of every unique header. Scores below the
     # test add_header threshold (~0.4 observed) and must land unflagged in
     # the INBOX. swaks is unfit for this: passing an explicit Message-ID
     # duplicates the one swaks generates, which rspamd penalises heavily.
@@ -129,6 +130,7 @@
             'Subject: molecule-rspamd-ham\r\n'
             'Date: Mon, 30 Nov 2026 10:00:00 +0000\r\n'
             'Message-ID: <molecule-ham-1@mail.example.org>\r\n'
+            'MIME-Version: 1.0\r\n'
             'Content-Type: text/plain; charset=utf-8\r\n'
             '\r\n'
             'Hello bob, this is a perfectly normal message with enough body '
@@ -173,7 +175,7 @@
       ansible.builtin.assert:
         that:
           - rspamd_ham_content.content | b64decode is search('X-Spamd-Result:')
-          - rspamd_ham_content.content | b64decode is not search('X-Spam: yes')
+          - "rspamd_ham_content.content | b64decode is not search('(?i)X-Spam:\\s*Yes')"
         fail_msg: "Ham scan headers wrong:\n{{ rspamd_ham_content.content | b64decode }}"
 
     # GTUBE: the standard spam test string scores far above the reject
@@ -251,7 +253,7 @@
     - name: Assert junked mail carries the spam flag
       ansible.builtin.assert:
         that:
-          - rspamd_junk_content.content | b64decode is search('X-Spam: yes')
+          - "rspamd_junk_content.content | b64decode is search('(?i)X-Spam:\\s*Yes')"
         fail_msg: "Junked mail missing spam flag:\n{{ rspamd_junk_content.content | b64decode }}"
 
     # Controller web UI. Probed over the container's eth0 address because
