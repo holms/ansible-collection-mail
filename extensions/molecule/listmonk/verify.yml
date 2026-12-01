@@ -9,7 +9,7 @@
     - name: Verify listmonk is running and listening
       ansible.builtin.wait_for:
         host: 127.0.0.1
-        port: 9000
+        port: 9001
         timeout: 15
 
     - name: Read the API token
@@ -25,7 +25,7 @@
 
     - name: Probe the admin API health
       ansible.builtin.uri:
-        url: http://127.0.0.1:9000/api/health
+        url: http://127.0.0.1:9001/api/health
         status_code: [200, 404]
       register: listmonk_health
       changed_when: false

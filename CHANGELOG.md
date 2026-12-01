@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.4.0 — 2026-12-01
+
+### Added — `holms.mail.listmonk` (new role) + end-to-end scenario
+
+- listmonk 6.2.0 newsletter management — campaigns, lists, templates,
+  subscriber imports, one-click unsubscribe — from the pinned,
+  sha256-verified release binary (per architecture: aarch64 and x86_64)
+- PostgreSQL from distro packages with peer authentication over the unix
+  socket — the listmonk system user IS the database user, so no database
+  password exists anywhere to manage or leak
+- Super admin and automation API users provisioned at install time; the
+  API token persists mode-0600 for external automation
+- Listens on localhost:9001 — the roundcube role's php-fpm upstream owns
+  9000 in the integrated stack; production exposure belongs to the reverse
+  proxy
+- The end-to-end molecule scenario converges all five roles and proves
+  the whole collection in one flow: a real campaign travels
+  listmonk → postfix → rspamd (DKIM-signed and scanned) → dovecot, carries
+  working unsubscribe links, and a bounce injected into the scanned
+  mailbox gets the subscriber blocklisted — the list-hygiene loop the
+  collection exists for
+
 ## v1.3.0 — 2026-11-30
 
 ### Added — `holms.mail.roundcube` (new role)

@@ -21,7 +21,7 @@ This collection is the ground-up modernization of the 2014
 | `holms.mail.dovecot` | **available** | IMAP mailbox access, LMTP delivery + SMTP authentication for virtual users, one user database |
 | `holms.mail.rspamd` | stable | Spam filtering, DKIM signing, greylisting, ratelimits — rspamd 4.x upstream |
 | `holms.mail.roundcube` | stable | Roundcube webmail — nginx+php-fpm, sqlite, IMAP/SMTP/managesieve on localhost |
-| `holms.mail.listmonk` | planned (v1.4) | Newsletter management, campaigns, one-click unsubscribe |
+| `holms.mail.listmonk` | stable | Newsletter campaigns, lists, one-click unsubscribe, bounce-driven list hygiene |
 
 ## Quick start — outbound mail server in 5 minutes
 
@@ -86,10 +86,11 @@ The collection grows one role per release; every role is tested on Debian
   on nginx+php-fpm with a sqlite database, TLS reusing the postfix
   certificate, IMAP login against the local dovecot, submission through
   localhost:587 and the managesieve plugin for user filter rules.
-- **v1.4 — `holms.mail.listmonk`**: newsletter management — campaigns, list
-  segmentation, templates, one-click unsubscribe (RFC 8058) — handing mail to
-  the local postfix without authentication, plus an end-to-end Molecule
-  scenario that exercises the whole stack.
+- ~~**v1.4 — `holms.mail.listmonk`**~~ — **shipped**: newsletter campaigns
+  with one-click unsubscribe, postgres over peer-authenticated unix socket
+  (no password anywhere), and the end-to-end molecule scenario that proves
+  the whole stack — campaign delivery, DKIM signing, unsubscribe links and
+  bounce-driven subscriber blocklisting.
 
 After each phase the server should be a complete answer to "how do I send a
 million newsletters without landing in spam": authenticated and rate-limited
