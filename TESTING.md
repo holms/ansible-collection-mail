@@ -178,3 +178,39 @@ scenarios across all six platforms. Merging requires the full matrix.
   default stream is 8.0 — the role enables `php:8.3` first. `dnf module
   enable` is not idempotent on its own; check `dnf module list php
   --enabled` before running it.
+
+## listmonk
+
+- **`PUT /api/settings` is a full replacement** — a partial payload silently
+  wipes every key you didn't include (including `app.lang`, which then
+  crashes the binary at startup with `panic: invalid value: app.lang=`).
+  Always GET-merge-PUT.
+- **Campaigns snapshot `from_email` at creation** from whatever the default
+  is — set it explicitly in the campaign payload or the mail goes out as
+  `noreply@listmonk.yoursite.com` and rspamd can't sign it (no key for
+  yoursite.com — visible as `cannot stat key file` in the rspamd log).
+- **Bounce parsing works off `X-Listmonk-Subscriber`/`X-Listmonk-Campaign`
+  headers**, not the recipient address — a bounce without them logs
+  `bounced subscriber ( / ) not found`. Real remote bounces return the
+  original message content so this works in production; test injections
+  must embed the headers explicitly (query UUIDs via the API).
+- **Bounce classification needs both** an SMTP status (`Status: 5.1.1`) and
+  hard-bounce keywords (`user unknown`, `does not exist`) — the regexes are
+  in `internal/bounce/mailbox/pop.go`.
+- **Scan interval minimum is 1 minute** — the settings API rejects smaller
+  values, so bounce-loop tests need ~90s of retry budget.
+- **The release binaries are architecture-specific** — molecule containers
+  on Apple Silicon are aarch64 and the amd64 binary segfaults (not "exec
+  format error" — an actual segfault under the emulation layer). Pin
+  sha256 for both architectures.
+- **Port 9000 is taken in the integrated stack** — roundcube's php-fpm
+  upstream owns it; listmonk defaults there and must move to 9001.
+- **listmonk's `--install` env-var provisioning**: `LISTMONK_ADMIN_USER`/
+  `PASSWORD`/`API_USER` create the superadmin and API user; the API token
+  prints to stderr as `export LISTMONK_ADMIN_API_TOKEN="..."`. Extract it
+  in shell at install time — jinja regex capture-group semantics inside
+  yaml double-quoted scalars are an escaping minefield.
+- **Postgres peer auth over the unix socket is uniform** across Debian/EL/
+  Fedora: `/var/run/postgresql`, `local all all peer` everywhere — the app
+  user IS the db user, no password exists. lib/pq accepts the socket
+  directory as `host`.
