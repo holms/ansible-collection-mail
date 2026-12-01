@@ -5,7 +5,10 @@ postfix_tls_cert: selfsigned
 postfix_bounce_domain: example.test
 postfix_verify_dns: false
 postfix_dovecot_lmtp: true
-postfix_dkim_signer: rspamd
+# rspamd does not exist on Fedora — there the scenario signs with opendkim,
+# which is also the only reason mail can flow at all: a dead rspamd milter
+# would tempfail everything.
+postfix_dkim_signer: "{{ 'opendkim' if ansible_facts['distribution'] == 'Fedora' else 'rspamd' }}
 
 # pop3 is on for the listmonk bounce scanner, which is also why the bounces
 # mailbox is defined here with a real password instead of the dovecot role's
