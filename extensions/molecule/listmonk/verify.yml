@@ -23,13 +23,6 @@
         listmonk_api_token: "{{ listmonk_api_token_file.content | b64decode | trim }}"
       no_log: true
 
-    - name: Probe the admin API health
-      ansible.builtin.uri:
-        url: http://127.0.0.1:9001/api/health
-        status_code: [200, 404]
-      register: listmonk_health
-      changed_when: false
-
     # Settings, list, subscriber, campaign and bounce verification are
     # exercised through the API probe script — a python script drives the
     # flow so failures are diagnosable step by step.
@@ -100,6 +93,16 @@
           - listmonk_unsub_link.stdout | length > 0
         fail_msg: "No subscription link found in the delivered campaign"
       when: listmonk_campaign_content is defined
+
+    - name: Hit the unsubscribe link
+      ansible.builtin.uri:
+        url: "{{ listmonk_unsub_link.stdout | trim }}"
+        status_code: 200
+      register: listmonk_unsub_page
+      changed_when: false
+      when:
+        - listmonk_campaign_content is defined
+        - listmonk_unsub_link.stdout | length > 0
 
     # --- bounce loop: a DSN in the scanned mailbox blocklists the subscriber ---
     # The bounce arrives over SMTP exactly like a real remote bounce would;
