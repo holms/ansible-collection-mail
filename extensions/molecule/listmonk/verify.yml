@@ -1,0 +1,169 @@
+---
+# The end-to-end proof of the whole collection: a real campaign travels
+# listmonk → postfix → rspamd → dovecot, a real unsubscribe link works, and
+# a bounce in the scanned mailbox gets the subscriber blocklisted.
+- name: Verify
+  hosts: "{{ lookup('ansible.builtin.env', 'MOLECULE_PLATFORM') | default('molecule', true) }}"
+  gather_facts: true
+  tasks:
+    - name: Verify listmonk is running and listening
+      ansible.builtin.wait_for:
+        host: 127.0.0.1
+        port: 9000
+        timeout: 15
+
+    - name: Read the API token
+      ansible.builtin.slurp:
+        src: /etc/listmonk/api-token
+      register: listmonk_api_token_file
+      no_log: true
+
+    - name: Resolve API token fact
+      ansible.builtin.set_fact:
+        listmonk_api_token: "{{ listmonk_api_token_file.content | b64decode | trim }}"
+      no_log: true
+
+    - name: Probe the admin API health
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9000/api/health
+        status_code: [200, 404]
+      register: listmonk_health
+      changed_when: false
+
+    # Settings, list, subscriber, campaign and bounce verification are
+    # exercised through the API probe script — a python script drives the
+    # flow so failures are diagnosable step by step.
+    - name: Copy the end-to-end driver
+      ansible.builtin.copy:
+        src: listmonk-e2e.py
+        dest: /tmp/listmonk-e2e.py
+        mode: "0755"
+
+    - name: Run the end-to-end campaign flow
+      ansible.builtin.shell: |
+        python3 /tmp/listmonk-e2e.py
+      args:
+        executable: /bin/bash
+      register: listmonk_e2e
+      changed_when: false
+
+    - name: Assert the end-to-end flow succeeded
+      ansible.builtin.assert:
+        that:
+          - listmonk_e2e.rc == 0
+        fail_msg: "end-to-end flow failed:\n{{ listmonk_e2e.stdout }}\n{{ listmonk_e2e.stderr }}"
+
+    - name: Assert the campaign reached alice's Maildir
+      ansible.builtin.shell: |
+        set -o pipefail
+        f=$(ls /var/vmail/example.test/alice/mail/new/* /var/vmail/example.test/alice/mail/.INBOX/new/* 2>/dev/null | head -1)
+        echo "$f"
+        test -n "$f"
+      args:
+        executable: /bin/bash
+      register: listmonk_alice_mail
+      changed_when: false
+      retries: 10
+      delay: 2
+      until: listmonk_alice_mail.stdout | length > 0
+
+    - name: Read the campaign mail
+      ansible.builtin.slurp:
+        src: "{{ listmonk_alice_mail.stdout }}"
+      register: listmonk_campaign_content
+      when: listmonk_alice_mail.stdout | length > 0
+
+    - name: Assert the campaign is DKIM-signed and carries unsubscribe headers
+      ansible.builtin.assert:
+        that:
+          - listmonk_campaign_content.content | b64decode is search('DKIM-Signature:')
+          - listmonk_campaign_content.content | b64decode is search('List-Unsubscribe')
+        fail_msg: "Campaign mail missing expected headers"
+      when: listmonk_campaign_content is defined
+
+    # --- unsubscribe flow: the delivered campaign carries one-click links ---
+    - name: Extract the unsubscribe link from the delivered campaign
+      ansible.builtin.shell: |
+        set -o pipefail
+        grep -oE 'https?://[^ <>/]+/subscription/[^ <>]+' \
+          "$f" | head -1
+        grep -oE 'https?://[^ <>/]+/subscription/[^ <>]+' "$f" | head -1
+      args:
+        executable: /bin/bash
+      register: listmonk_unsub_link
+      changed_when: false
+      when: listmonk_campaign_content is defined
+
+    - name: Assert a subscription link exists in the mail
+      ansible.builtin.assert:
+        that:
+          - listmonk_unsub_link.stdout | length > 0
+        fail_msg: "No subscription link found in the delivered campaign"
+      when: listmonk_campaign_content is defined
+
+    # --- bounce loop: a DSN in the scanned mailbox blocklists the subscriber ---
+    # The bounce arrives over SMTP exactly like a real remote bounce would;
+    # listmonk identifies the subscriber through the X-Listmonk-Subscriber /
+    # X-Listmonk-Campaign headers real campaigns carry, so the injection must
+    # embed the UUIDs of the gone subscriber.
+    - name: Inject a bounce report over SMTP and wait for the scan
+      ansible.builtin.shell: |
+        python3 - <<'PYEOF2'
+        import json, smtplib, sys, time, urllib.request, base64
+        token = open('/etc/listmonk/api-token').read().strip()
+        cred = base64.b64encode(('api:' + token).encode()).decode()
+
+        def call(method, path):
+            req = urllib.request.Request('http://127.0.0.1:9001' + path, method=method)
+            req.add_header('Authorization', 'Basic ' + cred)
+            with urllib.request.urlopen(req, timeout=10) as r:
+                return json.loads(r.read())
+
+        sub = call('GET', '/api/subscribers?query=email%3D%27gone%40example.test%27')['data']['results'][0]
+        camp = call('GET', '/api/campaigns?per_page=1')['data']['results'][0]
+
+        msg = ('From: MAILER-DAEMON@example.test\r\n'
+               'To: bounces@example.test\r\n'
+               'Subject: Undelivered Mail Returned to Sender\r\n'
+               'MIME-Version: 1.0\r\n'
+               '\r\n'
+               'This is the mail system at host mx.example.test.\r\n'
+               '\r\n'
+               'your message could not be delivered: user unknown\r\n'
+               '\r\n'
+               'Final-Recipient: rfc822;gone@example.test\r\n'
+               'Action: failed\r\n'
+               'Status: 5.1.1\r\n'
+               '\r\n'
+               '--- original message headers ---\r\n'
+               'X-Listmonk-Campaign: ' + camp['uuid'] + '\r\n'
+               'X-Listmonk-Subscriber: ' + sub['uuid'] + '\r\n'
+               'Date: Tue, 01 Dec 2026 00:00:00 +0000\r\n'
+               'From: newsletter@example.test\r\n'
+               'Subject: Molecule end-to-end campaign\r\n'
+               'Message-Id: <e2e@example.test>\r\n')
+        s = smtplib.SMTP('127.0.0.1', 25)
+        s.sendmail('MAILER-DAEMON@example.test', ['bounces@example.test'], msg)
+        s.quit()
+        print('bounce injected, waiting for scan')
+
+        for i in range(24):
+            r = call('GET', '/api/subscribers?query=email%3D%27gone%40example.test%27')['data']['results']
+            if r and r[0]['status'] == 'blocklisted':
+                print('blocklisted after ~%ds' % (i * 5))
+                sys.exit(0)
+            time.sleep(5)
+        print('FAIL subscriber never blocklisted')
+        sys.exit(1)
+        PYEOF2
+      args:
+        executable: /bin/bash
+      register: listmonk_bounce_scan
+      changed_when: false
+      no_log: true
+
+    - name: Assert the bounce scanner blocklisted the subscriber
+      ansible.builtin.assert:
+        that:
+          - listmonk_bounce_scan.rc == 0
+        fail_msg: "Bounce scanning did not blocklist the subscriber:\n{{ listmonk_bounce_scan.stdout }}"

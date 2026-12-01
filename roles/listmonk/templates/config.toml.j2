@@ -1,0 +1,16 @@
+# Managed by Ansible (holms.mail.listmonk).
+[app]
+address = "{{ listmonk_address }}"
+
+# Peer-authenticated unix socket — host is the socket directory, port only
+# determines the socket filename. No password exists anywhere.
+[db]
+host = "{{ listmonk_pg_socket_dir }}"
+port = 5432
+user = "{{ listmonk_db_user }}"
+password = ""
+database = "{{ listmonk_db_name }}"
+ssl_mode = "disable"
+max_open = 25
+max_idle = 25
+max_lifetime = "300s"

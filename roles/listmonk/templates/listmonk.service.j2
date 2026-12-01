@@ -1,0 +1,22 @@
+# Managed by Ansible (holms.mail.listmonk).
+[Unit]
+Description=listmonk newsletter manager
+After=network.target postgresql.service postgresql-16.service postgresql-17.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=listmonk
+Group=listmonk
+ExecStart=/opt/listmonk/listmonk --config /etc/listmonk/config.toml
+Restart=on-failure
+RestartSec=5
+
+# Hardening — listmonk needs no special privileges.
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

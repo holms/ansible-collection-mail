@@ -1,0 +1,26 @@
+---
+postfix_hostname: mx.example.test
+postfix_domain: example.test
+postfix_tls_cert: selfsigned
+postfix_bounce_domain: example.test
+postfix_verify_dns: false
+postfix_dovecot_lmtp: true
+postfix_dkim_signer: rspamd
+
+# pop3 is on for the listmonk bounce scanner, which is also why the bounces
+# mailbox is defined here with a real password instead of the dovecot role's
+# locked auto-creation.
+dovecot_pop3: true
+dovecot_users:
+  - name: alice@example.test
+    password: molecule-test-password-alice
+  - name: bob@example.test
+    password: molecule-test-password-bob
+  - name: bounces@example.test
+    password: molecule-test-bounces-password
+
+rspamd_controller_password: molecule-test-controller-password
+
+listmonk_admin_password: molecule-test-admin-password
+listmonk_bounce_user: bounces@example.test
+listmonk_bounce_password: molecule-test-bounces-password

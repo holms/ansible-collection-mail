@@ -1,0 +1,7 @@
+---
+- name: Validate role input
+  ansible.builtin.assert:
+    that:
+      - listmonk_version is match('^[0-9]+\.[0-9]+\.[0-9]+$')
+      - listmonk_sha256[listmonk_arch] | length == 64
+    fail_msg: "listmonk_version/sha256 invalid"

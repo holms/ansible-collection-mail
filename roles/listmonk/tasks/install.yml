@@ -1,0 +1,36 @@
+---
+- name: Create the listmonk system user
+  ansible.builtin.user:
+    name: listmonk
+    system: true
+    shell: /usr/sbin/nologin
+    home: /opt/listmonk
+    create_home: false
+
+- name: Create listmonk directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: listmonk
+    group: listmonk
+    mode: "0750"
+  loop:
+    - /opt/listmonk
+    - /etc/listmonk
+
+- name: Download the listmonk release
+  ansible.builtin.get_url:
+    url: "https://github.com/knadh/listmonk/releases/download/v{{ listmonk_version }}/listmonk_{{ listmonk_version }}_linux_{{ listmonk_arch }}.tar.gz"
+    dest: "/tmp/listmonk-{{ listmonk_version }}-{{ listmonk_arch }}.tar.gz"
+    checksum: "sha256:{{ listmonk_sha256[listmonk_arch] }}"
+    mode: "0644"
+
+- name: Extract the listmonk binary
+  ansible.builtin.unarchive:
+    src: "/tmp/listmonk-{{ listmonk_version }}-{{ listmonk_arch }}.tar.gz"
+    dest: /opt/listmonk
+    remote_src: true
+    owner: listmonk
+    group: listmonk
+    creates: /opt/listmonk/listmonk
+  register: listmonk_extract

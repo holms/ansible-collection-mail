@@ -1,0 +1,50 @@
+---
+- name: Deploy the listmonk configuration
+  ansible.builtin.template:
+    src: config.toml.j2
+    dest: /etc/listmonk/config.toml
+    owner: listmonk
+    group: listmonk
+    mode: "0640"
+  notify: Restart listmonk
+
+# --install creates the schema and the super admin exactly once. The guard
+# is the subscribers table existing; upgrades run whenever the binary was
+# replaced.
+- name: Check whether the listmonk schema exists
+  ansible.builtin.command: psql -h /var/run/postgresql -d "{{ listmonk_db_name }}" -tAc "SELECT 1 FROM information_schema.tables WHERE table_name='subscribers'"
+  become: true
+  become_user: listmonk
+  register: listmonk_schema_check
+  changed_when: false
+  failed_when: false
+  ignore_errors: true
+
+- name: Install the listmonk schema and admin user
+  ansible.builtin.shell: |
+    set -o pipefail
+    /opt/listmonk/listmonk --config /etc/listmonk/config.toml --install --yes 2>/tmp/listmonk-install.stderr
+    grep -oE 'LISTMONK_ADMIN_API_TOKEN="[^"]+"' /tmp/listmonk-install.stderr \
+      | sed 's/.*="//;s/"$//' > /etc/listmonk/api-token
+    chmod 600 /etc/listmonk/api-token
+    rm -f /tmp/listmonk-install.stderr
+  args:
+    executable: /bin/bash
+  become: true
+  become_user: listmonk
+  environment:
+    LISTMONK_ADMIN_USER: "{{ listmonk_admin_user }}"
+    LISTMONK_ADMIN_PASSWORD: "{{ listmonk_admin_password }}"
+    LISTMONK_ADMIN_API_USER: "{{ listmonk_api_user }}"
+  changed_when: true
+  when: "'1' not in listmonk_schema_check.stdout"
+  no_log: true
+
+- name: Apply schema upgrades when the binary changed
+  ansible.builtin.command: /opt/listmonk/listmonk --config /etc/listmonk/config.toml --upgrade --yes
+  become: true
+  become_user: listmonk
+  changed_when: true
+  when:
+    - listmonk_extract is changed
+    - "'1' in listmonk_schema_check.stdout"

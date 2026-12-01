@@ -1,0 +1,5 @@
+---
+- name: Restart listmonk
+  ansible.builtin.service:
+    name: listmonk
+    state: restarted

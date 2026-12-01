@@ -1,0 +1,65 @@
+---
+- name: Install postgres on the Debian family
+  ansible.builtin.apt:
+    name: "{{ listmonk_pg_packages }}"
+    state: present
+    update_cache: true
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Install postgres on the Enterprise Linux family
+  ansible.builtin.dnf:
+    name: "{{ listmonk_pg_packages }}"
+    state: present
+  when: ansible_facts['os_family'] == 'RedHat'
+
+# EL ships the cluster uninitialized; initdb is a one-time bootstrap.
+- name: Stat the postgres cluster on the Enterprise Linux family
+  ansible.builtin.stat:
+    path: /var/lib/pgsql/data/postgresql.conf
+  register: listmonk_pg_cluster
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Initialize the postgres cluster on the Enterprise Linux family
+  ansible.builtin.command: postgresql-setup --initdb
+  changed_when: true
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - not listmonk_pg_cluster.stat.exists
+
+- name: Enable and start postgres
+  ansible.builtin.service:
+    name: postgresql
+    state: started
+    enabled: true
+
+# Peer authentication over the unix socket: the listmonk system user IS the
+# database user, so no password exists anywhere to manage or leak.
+- name: Check whether the listmonk database role exists
+  ansible.builtin.command: psql -h /var/run/postgresql -tAc "SELECT 1 FROM pg_roles WHERE rolname='{{ listmonk_db_user }}'"
+  become: true
+  become_user: postgres
+  register: listmonk_db_role_check
+  changed_when: false
+  failed_when: false
+
+- name: Create the listmonk database role
+  ansible.builtin.command: psql -h /var/run/postgresql -c "CREATE ROLE {{ listmonk_db_user }} LOGIN"
+  become: true
+  become_user: postgres
+  changed_when: true
+  when: "'1' not in listmonk_db_role_check.stdout"
+
+- name: Check whether the listmonk database exists
+  ansible.builtin.command: psql -h /var/run/postgresql -tAc "SELECT 1 FROM pg_database WHERE datname='{{ listmonk_db_name }}'"
+  become: true
+  become_user: postgres
+  register: listmonk_db_check
+  changed_when: false
+  failed_when: false
+
+- name: Create the listmonk database
+  ansible.builtin.command: psql -h /var/run/postgresql -c "CREATE DATABASE {{ listmonk_db_name }} OWNER {{ listmonk_db_user }}"
+  become: true
+  become_user: postgres
+  changed_when: true
+  when: "'1' not in listmonk_db_check.stdout"

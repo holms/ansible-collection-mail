@@ -1,0 +1,48 @@
+---
+# listmonk release, sha256-pinned per architecture — supply-chain
+# verification for the binary. Molecule containers on Apple Silicon are
+# aarch64 while production and CI are x86_64.
+listmonk_version: 6.2.0
+listmonk_sha256:
+  amd64: ce78c89d8aac0df3ffe0e110b008e7bb5dae13e6ad0c57b43aa7094971e8698e
+  arm64: 7e8f77dcdd2caf83b4b7774ecc44de7cea6852596084a4a2b5aab15464a45549
+
+# Web listener. The admin UI is bound to localhost by default; production
+# exposure of the public subscription/unsubscribe endpoints is the reverse
+# proxy's concern (see holms.balancer — expose only the public endpoints).
+# Port 9001 rather than the upstream default 9000 — the roundcube role's
+# php-fpm upstream already owns 9000 in the integrated stack.
+listmonk_address: localhost:9001
+
+# Database. Peer authentication over the postgres unix socket — the listmonk
+# system user owns the database and no password exists anywhere.
+listmonk_db_name: listmonk
+listmonk_db_user: listmonk
+
+# Super admin, created at install time. The password should come from a
+# vault; when empty the installer-generated one is left in place and must be
+# rotated at first login.
+listmonk_admin_user: admin
+listmonk_admin_password: ""
+
+# Automation API user — when set, listmonk creates it at install time and
+# its token is persisted root-only in /etc/listmonk/api-token.
+listmonk_api_user: api
+
+# SMTP submission to the local postfix — localhost is already in mynetworks,
+# so no authentication is needed or used.
+listmonk_smtp_host: localhost
+listmonk_smtp_port: 25
+
+# Bounce processing: listmonk scans a dedicated mailbox over POP3 and
+# deletes processed mails. The same credentials must exist in dovecot_users
+# (the role does not manage the mailbox itself), and the dovecot role's
+# pop3 toggle must be on. Empty disables bounce wiring.
+listmonk_bounce_user: ""
+listmonk_bounce_password: ""
+
+# Public root URL used in generated links (subscription confirmation,
+# unsubscribe). Must be the address the reverse proxy exposes.
+listmonk_root_url: "https://{{ postfix_hostname | default(ansible_facts['fqdn']) }}"
+
+listmonk_manage_firewall: false

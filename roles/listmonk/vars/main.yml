@@ -1,0 +1,17 @@
+---
+# Postgres packaging: Debian auto-creates and starts a cluster on install;
+# the Enterprise Linux family ships postgresql-server uninitialized and
+# needs an explicit initdb step.
+listmonk_pg_packages_debian:
+  - postgresql
+
+listmonk_pg_packages_redhat:
+  - postgresql-server
+
+listmonk_pg_packages: "{{ listmonk_pg_packages_debian if ansible_facts['os_family'] == 'Debian' else listmonk_pg_packages_redhat }}"
+
+# Uniform peer-auth unix socket location across all supported platforms.
+listmonk_pg_socket_dir: /var/run/postgresql
+
+# Release tarball architecture naming differs from ansible_architecture.
+listmonk_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_facts['architecture']] }}"
