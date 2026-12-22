@@ -118,6 +118,12 @@ Note: postfix-level rejections (e.g. plaintext auth refused by
 
 ## Platform quirks the roles already encode
 
+- sudo's PAM account stack is broken in rootless-podman CI containers on
+  EL9 — `become`/`become_user` dies with "Authentication service cannot
+  retrieve authentication info" before the command even runs, while the
+  same tasks pass on EL10, Fedora and the Debian family. The listmonk
+  role drops privileges with direct `runuser` instead, which is what
+  postgresql-setup itself uses in exactly these containers.
 - Debian's opendkim unit ships `Type=forking` with a pid-file race — the
   role installs a `Type=simple` foreground drop-in.
 - EPEL9 has no `opendkim-genkey` — keys are generated with openssl on all
