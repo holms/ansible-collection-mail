@@ -87,6 +87,13 @@ Note: postfix-level rejections (e.g. plaintext auth refused by
   pass `--helo` explicitly or output is empty.
 - **`pipefail` is bash-only** — every shell task using pipes must set
   `executable: /bin/bash` or it silently no-ops under dash.
+- **Shell state never persists across ansible tasks** — a variable set in
+  one shell task is empty in the next (`grep: : No such file or directory`
+  when `$f` held a mail path in the previous task). Pass values through
+  registered facts or command arguments, never the shell environment.
+  And mail files are MIME-encoded with folded headers — extract URLs or
+  header values with a real parser (python's `email` module), not a grep
+  over the raw text.
 
 ## Platform quirks the roles already encode
 
@@ -214,3 +221,28 @@ scenarios across all six platforms. Merging requires the full matrix.
   Fedora: `/var/run/postgresql`, `local all all peer` everywhere — the app
   user IS the db user, no password exists. lib/pq accepts the socket
   directory as `host`.
+- **A shell block's exit status is its last command's** — a failing
+  `listmonk --install` was invisible for weeks because the token-extraction
+  grep after it succeeded. Every multi-command shell task needs
+  `set -e -o pipefail`, not just pipefail.
+- **The listmonk schema requires pgcrypto** — on EL that ships in
+  `postgresql-contrib` (Debian bundles it into the main package). Without
+  it `--install` dies mid-migration with `pq: could not open extension
+  control file "/usr/share/pgsql/extension/pgcrypto.control"` (stderr
+  only), leaves a partial schema, and the service then crash-loops with
+  `the database does not appear to be setup` while every probe looks
+  healthy.
+- **`--install` wipes existing tables** — a re-run is destructive.
+  listmonk ships `--idempotent` to skip an existing schema; use it as a
+  second line of defence behind the table-presence guard.
+- **`postgresql-setup` cannot bootstrap Fedora in a container** — it
+  re-execs as the postgres user and resolves PGDATA through `systemctl
+  show`, and unprivileged systemctl has no dbus system bus in containers.
+  Direct `initdb --pgdata=/var/lib/pgsql/data --auth=ident` as the
+  postgres user is exactly what postgresql-setup performs, identical
+  across EL9/EL10/Fedora.
+- **Guard probe `.stdout` access in when-clauses** with `| default('')` —
+  CI (ansible-core 2.18, python 3.13) once threw `object of type 'dict'
+  has no attribute 'stdout'` evaluating the psql probes on rockylinux9,
+  never reproduced locally on 2.22. Cheap insurance against templating
+  changes in either direction.
