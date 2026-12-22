@@ -36,6 +36,32 @@
         enablerepo: "{{ omit if ansible_facts['distribution'] == 'Fedora' else 'epel' }}"
       when: ansible_facts['os_family'] == 'RedHat'
 
+    # Debian 12 ships redis with PrivateUsers=true, and systemd 252 cannot
+    # over-mount the /proc entries podman masks in the container — the unit
+    # dies at spawn with status=226/NAMESPACE on the macOS podman machine.
+    # Newer systemd (debian13/ubuntu) degrades gracefully and x86_64 CI is
+    # unaffected, so this relaxes the sandbox only where the local test
+    # environment cannot provide it.
+    - name: Create the redis systemd drop-in directory on Debian 12
+      ansible.builtin.file:
+        path: /etc/systemd/system/redis-server.service.d
+        state: directory
+        mode: "0755"
+      when:
+        - ansible_facts['distribution'] == 'Debian'
+        - ansible_facts['distribution_major_version'] == '12'
+
+    - name: Relax redis PrivateUsers sandboxing on Debian 12
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/redis-server.service.d/override.conf
+        content: |
+          [Service]
+          PrivateUsers=false
+        mode: "0644"
+      when:
+        - ansible_facts['distribution'] == 'Debian'
+        - ansible_facts['distribution_major_version'] == '12'
+
     # certbot shim: mimics successful issuance by writing a self-signed
     # certificate into the /etc/letsencrypt/live layout, so the certbot
     # integration (hooks, copies, timers) is exercised offline.
