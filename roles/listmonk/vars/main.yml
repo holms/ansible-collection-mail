@@ -5,8 +5,11 @@
 listmonk_pg_packages_debian:
   - postgresql
 
+# postgresql-contrib carries the pgcrypto extension the listmonk schema
+# requires (Debian bundles it into the main postgresql package).
 listmonk_pg_packages_redhat:
   - postgresql-server
+  - postgresql-contrib
 
 listmonk_pg_packages: "{{ listmonk_pg_packages_debian if ansible_facts['os_family'] == 'Debian' else listmonk_pg_packages_redhat }}"
 
