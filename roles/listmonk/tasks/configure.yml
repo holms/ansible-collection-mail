@@ -9,8 +9,9 @@
   notify: Restart listmonk
 
 # --install creates the schema and the super admin exactly once. The guard
-# is the subscribers table existing; upgrades run whenever the binary was
-# replaced.
+# is the subscribers table existing, with --idempotent as a second line of
+# defence — a bare --install wipes existing tables. Upgrades run whenever
+# the binary was replaced.
 - name: Check whether the listmonk schema exists
   ansible.builtin.command: psql -h /var/run/postgresql -d "{{ listmonk_db_name }}" -tAc "SELECT 1 FROM information_schema.tables WHERE table_name='subscribers'"
   become: true
@@ -22,8 +23,8 @@
 
 - name: Install the listmonk schema and admin user
   ansible.builtin.shell: |
-    set -o pipefail
-    /opt/listmonk/listmonk --config /etc/listmonk/config.toml --install --yes 2>/tmp/listmonk-install.stderr
+    set -e -o pipefail
+    /opt/listmonk/listmonk --config /etc/listmonk/config.toml --install --yes --idempotent 2>/tmp/listmonk-install.stderr
     grep -oE 'LISTMONK_ADMIN_API_TOKEN="[^"]+"' /tmp/listmonk-install.stderr \
       | sed 's/.*="//;s/"$//' > /etc/listmonk/api-token
     chmod 600 /etc/listmonk/api-token
