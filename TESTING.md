@@ -36,6 +36,27 @@ same platform while a test is in flight, the destroy phase removes the
 container underneath your run — failures look like random "container not
 found" noise.
 
+### Keep the machine otherwise idle during test runs
+
+Parallel heavy podman work (image pulls, builds) starves the VM. A
+listmonk campaign once "finished" having sent nothing while three image
+pulls ran alongside the test: rspamd scans take seconds even unloaded
+(~4 s for the first message, then milliseconds), and under contention the
+SMTP transactions fail often enough that listmonk exhausts its retries.
+The failure then surfaces minutes later as a missing Maildir, far from
+the cause — the e2e driver now asserts the campaign actually sent copies.
+Pull images first, then test serially with nothing else running.
+
+### Debian 12 redis needs a sandbox relaxation locally
+
+The redis unit on debian12 sandboxes with `PrivateUsers=true`, and
+systemd 252 cannot over-mount the /proc entries podman already masks in
+the container — the unit dies at spawn with `status=226/NAMESPACE` on the
+macOS podman machine. The newer platforms cope (their newer systemd
+degrades gracefully) and x86_64 CI is unaffected, so the scenario prepare installs
+a `PrivateUsers=false` drop-in on debian12 only — the production unit
+keeps its full sandbox.
+
 ## Dovecot auth penalty — why negative tests run LAST
 
 Dovecot tracks failed logins per source IP (anvil penalty). Consequences,
