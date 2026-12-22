@@ -54,7 +54,7 @@
   become: true
   become_user: postgres
   changed_when: true
-  when: "'1' not in listmonk_db_role_check.stdout"
+  when: "'1' not in (listmonk_db_role_check.stdout | default(''))"
 
 - name: Check whether the listmonk database exists
   ansible.builtin.command: psql -h /var/run/postgresql -tAc "SELECT 1 FROM pg_database WHERE datname='{{ listmonk_db_name }}'"
@@ -69,4 +69,4 @@
   become: true
   become_user: postgres
   changed_when: true
-  when: "'1' not in listmonk_db_check.stdout"
+  when: "'1' not in (listmonk_db_check.stdout | default(''))"

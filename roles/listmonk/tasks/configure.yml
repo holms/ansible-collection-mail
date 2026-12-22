@@ -37,7 +37,7 @@
     LISTMONK_ADMIN_PASSWORD: "{{ listmonk_admin_password }}"
     LISTMONK_ADMIN_API_USER: "{{ listmonk_api_user }}"
   changed_when: true
-  when: "'1' not in listmonk_schema_check.stdout"
+  when: "'1' not in (listmonk_schema_check.stdout | default(''))"
   no_log: true
 
 - name: Apply schema upgrades when the binary changed
@@ -47,4 +47,4 @@
   changed_when: true
   when:
     - listmonk_extract is changed
-    - "'1' in listmonk_schema_check.stdout"
+    - "'1' in (listmonk_schema_check.stdout | default(''))"
