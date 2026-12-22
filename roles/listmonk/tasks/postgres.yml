@@ -25,9 +25,7 @@
   when: ansible_facts['os_family'] == 'RedHat'
 
 - name: Initialize the postgres cluster on the Enterprise Linux family
-  ansible.builtin.command: /usr/bin/initdb --pgdata=/var/lib/pgsql/data --auth=ident
-  become: true
-  become_user: postgres
+  ansible.builtin.command: runuser -u postgres -- /usr/bin/initdb --pgdata=/var/lib/pgsql/data --auth=ident
   changed_when: true
   when:
     - ansible_facts['os_family'] == 'RedHat'
@@ -41,32 +39,29 @@
 
 # Peer authentication over the unix socket: the listmonk system user IS the
 # database user, so no password exists anywhere to manage or leak.
+#
+# Privilege drops use runuser rather than ansible's become/sudo: sudo's PAM
+# account stack is broken in rootless-podman CI containers on EL9
+# ("Authentication service cannot retrieve authentication info"), while
+# runuser is what postgresql-setup itself uses in exactly these containers.
 - name: Check whether the listmonk database role exists
-  ansible.builtin.command: psql -h /var/run/postgresql -tAc "SELECT 1 FROM pg_roles WHERE rolname='{{ listmonk_db_user }}'"
-  become: true
-  become_user: postgres
+  ansible.builtin.command: runuser -u postgres -- psql -h /var/run/postgresql -tAc "SELECT 1 FROM pg_roles WHERE rolname='{{ listmonk_db_user }}'"
   register: listmonk_db_role_check
   changed_when: false
   failed_when: false
 
 - name: Create the listmonk database role
-  ansible.builtin.command: psql -h /var/run/postgresql -c "CREATE ROLE {{ listmonk_db_user }} LOGIN"
-  become: true
-  become_user: postgres
+  ansible.builtin.command: runuser -u postgres -- psql -h /var/run/postgresql -c "CREATE ROLE {{ listmonk_db_user }} LOGIN"
   changed_when: true
   when: "'1' not in (listmonk_db_role_check.stdout | default(''))"
 
 - name: Check whether the listmonk database exists
-  ansible.builtin.command: psql -h /var/run/postgresql -tAc "SELECT 1 FROM pg_database WHERE datname='{{ listmonk_db_name }}'"
-  become: true
-  become_user: postgres
+  ansible.builtin.command: runuser -u postgres -- psql -h /var/run/postgresql -tAc "SELECT 1 FROM pg_database WHERE datname='{{ listmonk_db_name }}'"
   register: listmonk_db_check
   changed_when: false
   failed_when: false
 
 - name: Create the listmonk database
-  ansible.builtin.command: psql -h /var/run/postgresql -c "CREATE DATABASE {{ listmonk_db_name }} OWNER {{ listmonk_db_user }}"
-  become: true
-  become_user: postgres
+  ansible.builtin.command: runuser -u postgres -- psql -h /var/run/postgresql -c "CREATE DATABASE {{ listmonk_db_name }} OWNER {{ listmonk_db_user }}"
   changed_when: true
   when: "'1' not in (listmonk_db_check.stdout | default(''))"
