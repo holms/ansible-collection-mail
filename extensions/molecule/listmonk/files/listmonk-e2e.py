@@ -99,4 +99,12 @@ else:
     print("FAIL campaign never finished")
     sys.exit(1)
 
+# gone@ is rejected at RCPT time by design (the bounce test needs a
+# nonexistent recipient), so exactly one copy — alice's — must send. A
+# campaign that "finishes" with nothing sent otherwise passes silently and
+# the failure surfaces much later as a missing Maildir delivery.
+if c["status"] != "finished" or not c.get("sent"):
+    print("FAIL no copy of the campaign was sent — check the listmonk log")
+    sys.exit(1)
+
 print("E2E-FLOW-OK")
