@@ -13,6 +13,11 @@
   when: ansible_facts['os_family'] == 'RedHat'
 
 # EL ships the cluster uninitialized; initdb is a one-time bootstrap.
+# postgresql-setup is not usable here: on Fedora it resolves PGDATA through
+# `systemctl show` after re-execing as the postgres user, and unprivileged
+# systemctl needs the dbus system bus, which containers don't have. Direct
+# initdb is what postgresql-setup itself performs (--auth=ident included)
+# and behaves identically across EL9/EL10/Fedora, containers or not.
 - name: Stat the postgres cluster on the Enterprise Linux family
   ansible.builtin.stat:
     path: /var/lib/pgsql/data/postgresql.conf
@@ -20,7 +25,9 @@
   when: ansible_facts['os_family'] == 'RedHat'
 
 - name: Initialize the postgres cluster on the Enterprise Linux family
-  ansible.builtin.command: postgresql-setup --initdb
+  ansible.builtin.command: /usr/bin/initdb --pgdata=/var/lib/pgsql/data --auth=ident
+  become: true
+  become_user: postgres
   changed_when: true
   when:
     - ansible_facts['os_family'] == 'RedHat'
