@@ -26,6 +26,7 @@ dependencies:
 build_ignore:
   - '*.tar.gz'
   - '.ansible'
+  - '.venv'
   - '.github'
   - 'extensions'
   - '.gitignore'

@@ -4,3 +4,4 @@ extensions/molecule/*/.collections/
 __pycache__/
 extensions/molecule/*/mail-dns/
 extensions/molecule/inventory/
+.venv/
